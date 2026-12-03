@@ -85,6 +85,25 @@ def _prefill(asset, from_job):
     return {job.type: params}
 
 
+def sat_model_info(m) -> dict:
+    """What the satellite form needs to re-tune itself when this model is picked: the size the model was
+    trained at (image size and tile size follow it) and a line about what it is good for."""
+    n = len(m.class_names or {})
+    if m.task == "obb":
+        imgsz = 1024
+        hint = ("Trained on straight-down aerial and satellite imagery at 1024 px. "
+                + ("Knows 15 overhead classes (DOTA): planes, ships, vehicles, storage tanks, sports pitches, "
+                   "harbours, bridges and more. " if m.bundled_name == "yolo26n-obb.pt" else f"Knows {n} classes. ")
+                + "Rotated boxes fit ships and planes closely and give their length and heading.")
+    else:
+        imgsz = 640
+        hint = (("Trained on ground-level photos (COCO, 80 everyday classes) at 640 px. "
+                 "Suits oblique and low drone images; on straight-down satellite imagery it finds little. "
+                 if m.bundled_name == "yolo26n.pt" else f"An upright-box model with {n} classes, assumed trained at 640 px. ")
+                + "Results are upright boxes, so no heading.")
+    return {"imgsz": imgsz, "hint": hint, "name": m.name}
+
+
 def analysis_context(user, asset, from_job=None) -> dict:
     from core.tasks import load_workers
     from jobs.schemas import (IMGSZ_MAX, IMGSZ_MIN, IMGSZ_STEP, SAT_IMGSZ_MAX, WARP_CHOICES, detect_defaults,
@@ -119,6 +138,7 @@ def analysis_context(user, asset, from_job=None) -> dict:
         "sat_model_id": next((str(m.pk) for m in sat_models if m.pk == sat.model_id), None)
         or str(getattr(MLModel.default_for("obb"), "pk", "")),
         "sat_imgsz_max": SAT_IMGSZ_MAX,
+        "sat_model_info": {str(m.pk): sat_model_info(m) for m in sat_models},
         "max_batch": _max_batch(),
         "model_classes": {str(m.pk): m.class_choices() for m in list(models) + list(sat_models)},
         "defaults": defaults,

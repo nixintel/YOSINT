@@ -223,6 +223,12 @@ class SatelliteJobTests(TestCase):
         self.assertContains(r, "2 images")  # the video and junk id are ignored
         self.assertContains(r, "Analyse 2 images")
         self.assertContains(r, "Settings for all 2 images")
+        # per-model sizes for the form to re-tune itself: OBB trained at 1024, COCO at 640
+        info = r.context["sat_model_info"]
+        sizes = {MLModel.objects.get(pk=k).task: v["imgsz"] for k, v in info.items()}
+        self.assertEqual(sizes.get("obb"), 1024)
+        self.assertEqual(sizes.get("detect"), 640)
+        self.assertContains(r, 'id="sat-model-info"')
         r = self.client.post(url + f"?asset={self.tif.pk}&asset={self.jpg.pk}",
                              self.form(asset=[str(self.tif.pk), str(self.jpg.pk)], conf="0.45"))
         jobs = list(Job.objects.filter(type="satellite"))

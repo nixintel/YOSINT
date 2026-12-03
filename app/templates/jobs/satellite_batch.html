@@ -27,7 +27,7 @@
 </div>
 
 {% if not too_many %}
-<h2 id="settings">Settings for all {{ assets|length }} image{{ assets|pluralize }}</h2>
+<h2 id="settings">{% if assets|length > 1 %}Settings for all {{ assets|length }} images{% else %}Settings{% endif %}</h2>
 <div class="panel">
   <form method="post" data-analyse data-bench="{{ bench_fps|default_if_none:'' }}" data-width="{{ assets.0.width }}" data-height="{{ assets.0.height }}">
     {% csrf_token %}

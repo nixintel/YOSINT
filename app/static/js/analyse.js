@@ -101,6 +101,49 @@
       etaEl.textContent = (form.dataset.etaPrefix || "≈ ") + fmt(frames / stride / fps) + " (plus loading and saving)";
     }
     if (modelSel) modelSel.addEventListener("change", fillClasses);
+
+    // satellite: picking another model re-tunes the settings that depend on it. Image size and tile size
+    // follow the size the model was trained at; tiling is recommended when the image is clearly bigger
+    // than one tile. Everything stays editable afterwards.
+    var infoEl = document.getElementById("sat-model-info");
+    var hintEl = form.querySelector("[data-sat-model-hint]");
+    var noteEl = form.querySelector("[data-sat-model-note]");
+    if (infoEl && hintEl && modelSel) {
+      var satInfo = JSON.parse(infoEl.textContent);
+      var setNum = function (name, v) {
+        var el = form.querySelector("[name=" + name + "]");
+        if (!el) return;
+        el.value = v;
+        el.dispatchEvent(new Event("change", { bubbles: true }));  // range-input syncs the slider
+      };
+      var showHint = function () {
+        var info = satInfo[modelSel.value];
+        if (info) hintEl.textContent = info.hint;
+        return info;
+      };
+      showHint();
+      modelSel.addEventListener("change", function () {
+        var info = showHint();
+        if (!info) return;
+        var size = info.imgsz;
+        setNum("imgsz", size);
+        setNum("tile_size", size);
+        var w = parseInt(form.dataset.width || "0", 10), h = parseInt(form.dataset.height || "0", 10);
+        var long = Math.max(w, h), tile = !!long && long > 1.5 * size;
+        if (long) {
+          form.querySelector("[name=tiling]").checked = tile;
+          form.querySelector("[name=full_image_pass]").checked = tile;
+        }
+        if (noteEl) {
+          noteEl.hidden = false;
+          noteEl.textContent = "Adjusted for " + info.name + ": image size and tile size " + size + " px" +
+            (long ? (tile ? "; tiling on, since the image (" + long + " px) is much bigger than one tile."
+                          : "; tiling off, since the image (" + long + " px) is close to one tile.") : ".") +
+            " You can still change them.";
+        }
+        form.dispatchEvent(new Event("change"));  // refresh tile count and time estimate
+      });
+    }
     form.addEventListener("change", updateEta);
     form.addEventListener("input", updateEta);
     if (clear) clear.addEventListener("click", function (e) {
