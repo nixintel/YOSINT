@@ -320,6 +320,22 @@ class TilingHelperTests(unittest.TestCase):
         self.assertEqual(len(merge(lone_piece, 0.5)), 1)
         self.assertEqual(len(merge(lone_piece, 0.5, drop_cut=True)), 0)
 
+    def test_unrotate_maps_turned_boxes_back(self):
+        import numpy as np
+
+        from vision.tiling import unrotate
+
+        W, H = 300, 200
+        img = np.zeros((H, W), np.uint8)
+        img[40:60, 100:180] = 255  # an 80 × 20 object at x 100-180, y 40-60
+        for k in (1, 2, 3):
+            ys, xs = np.nonzero(np.rot90(img, k))
+            x0, y0, x1, y1 = float(xs.min()), float(ys.min()), float(xs.max() + 1), float(ys.max() + 1)
+            d = {"polygon": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], "bbox": [x0, y0, x1, y1]}
+            unrotate(d, k, W, H)
+            self.assertEqual(d["bbox"], [100.0, 40.0, 180.0, 60.0], f"turn {k}")
+            self.assertEqual(len(d["polygon"]), 4)
+
 
 @unittest.skipUnless(HAS_ML, "worker-only test (needs ultralytics)")
 @override_settings(MEDIA_ROOT=TMP, UPLOAD_TMP_DIR=Path(TMP) / "tmp", CELERY_TASK_ALWAYS_EAGER=True)
@@ -413,6 +429,24 @@ class SatelliteEndToEndTests(TestCase):
         self.assertEqual(job.status, "done", job.error)
         self.assertEqual(job.result["model_task"], "obb")
         self.assertEqual(job.result["tiles"], 0)
+
+    def test_rotation_passes(self):
+        from mlmodels.models import MLModel
+
+        coco = MLModel.default_for("detect")
+        job = self._run(model_id=coco.pk, imgsz=640, tile_size=640, tile_overlap=0.25, conf=0.4,
+                        rotation_passes=True)
+        self.assertEqual(job.status, "done", job.error)
+        r = job.result
+        self.assertEqual((r["rotations"], r["tiles"]), (4, 15))
+        self.assertGreaterEqual(r["found_by_rotation"], 0)
+        dets = list(job.detections.all())
+        buses = [d for d in dets if d.class_name == "bus"]
+        self.assertTrue(1 <= len(buses) <= 3, f"{len(buses)} buses: the four angles were not merged")
+        self.assertGreaterEqual(len([d for d in dets if d.class_name == "person"]), 6)
+        for d in dets:  # every box turned back onto the 2400 × 1600 original
+            self.assertTrue(0 <= d.x1 < d.x2 <= 2400 and 0 <= d.y1 < d.y2 <= 1600, d.polygon)
+            self.assertTrue(all(-2 <= x <= 2402 and -2 <= y <= 1602 for x, y in d.polygon))
 
 
 @unittest.skipUnless(HAS_ML, "worker-only test (needs OpenCV)")

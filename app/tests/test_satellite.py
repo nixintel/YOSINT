@@ -53,6 +53,9 @@ class SatelliteParamsTests(SimpleTestCase):
                          (0.4, 512, 0.25, [3, 2, 1], 0.3, [1, 9]))
         self.assertTrue(p.tiling)
         self.assertFalse(p.full_image_pass)  # unticked box
+        self.assertFalse(p.rotation_passes)
+        q["rotation_passes"] = "on"
+        self.assertTrue(satellite_params_from_post(q).rotation_passes)
         q["bands"] = "red,green"
         with self.assertRaises(ValidationError):
             satellite_params_from_post(q)

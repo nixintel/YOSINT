@@ -347,7 +347,8 @@ def run_satellite(self, job_id: str):
     params = vsat.SatelliteParams(
         conf=p["conf"], iou=p["iou"], imgsz=p["imgsz"], classes=p.get("classes") or None,
         tiling=p["tiling"], tile_size=p["tile_size"], tile_overlap=p["tile_overlap"],
-        full_image_pass=p["full_image_pass"], bands=p.get("bands") or None, gsd_m=p.get("gsd_m") or 0.0,
+        full_image_pass=p["full_image_pass"], rotation_passes=p.get("rotation_passes", False),
+        bands=p.get("bands") or None, gsd_m=p.get("gsd_m") or 0.0,
     )
     progress, cancelled = _hooks(job)
     src = Path(settings.MEDIA_ROOT) / job.asset.file.name
@@ -387,6 +388,7 @@ def run_satellite(self, job_id: str):
         outputs=res.outputs, width=res.width, height=res.height, geo=res.geo, gsd_m=res.gsd_m,
         gsd_source=res.gsd_source, view_scale=res.view_scale, annotated_scale=res.annotated_scale,
         tiles=t.tiles, tile_grid=list(t.tile_grid), raw_detections=t.raw_detections, merged_away=t.merged_away,
+        rotations=t.rotations, found_by_rotation=t.found_by_rotation,
         model_task=t.task, warnings=res.warnings, seconds=res.seconds, crops=n_crops,
     )
     _finish(job, Job.DONE, progress=1.0, message="Done", result=result)

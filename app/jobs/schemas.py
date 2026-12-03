@@ -291,6 +291,8 @@ class SatelliteParams(BaseModel):
     tile_size: int = Field(1024, ge=256, le=4096, description="Tile edge in px (multiple of 32).")
     tile_overlap: float = Field(0.2, ge=0, le=0.5, description="Fraction shared between neighbouring tiles.")
     full_image_pass: bool = Field(True, description="Also detect on the whole image (finds very large objects).")
+    rotation_passes: bool = Field(False, description="Also analyse the image turned 90°, 180° and 270° and merge "
+                                  "(finds objects the model is unsure about at one angle; ~4× the time).")
     bands: list[int] = Field(default_factory=list, description="Raster bands for R,G,B (1-based); empty = 1,2,3.")
     gsd_m: float = Field(0.0, ge=0, le=1000, description="Metres per pixel for files without georeferencing (0 = unknown).")
 

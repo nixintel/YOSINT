@@ -78,12 +78,21 @@
       var stride = Math.max(1, Math.round(size * (1 - ov)));
       var nx = starts(w, size, stride), ny = starts(h, size, stride);
       var tiles = tiling && nx * ny > 1 ? nx * ny : 0;
+      var rotEl = form.querySelector("[name=rotation_passes]");
+      var rot = rotEl && rotEl.checked;
       if (tilesEl) {
-        tilesEl.textContent = !tiling ? "No tiling: the whole " + w + " × " + h + " px image is shrunk to one pass."
+        tilesEl.textContent = (!tiling ? "No tiling: the whole " + w + " × " + h + " px image is shrunk to one pass."
           : tiles ? "This image (" + w + " × " + h + " px) makes " + nx + " × " + ny + " = " + tiles + " tiles" + (full ? ", plus one whole-image pass." : ".")
-          : "The image fits in one tile.";
+          : "The image fits in one tile.") + (rot ? " Repeated at 4 angles." : "");
       }
-      return tiles + ((!tiling || full || !tiles) ? 1 : 0);
+      function passes(nx, ny) {
+        var t = tiling && nx * ny > 1 ? nx * ny : 0;
+        return t + ((!tiling || full || !t) ? 1 : 0);
+      }
+      var upright = passes(nx, ny);
+      if (!rot) return upright;
+      // a quarter turn swaps width and height, which can change the tile count
+      return 2 * upright + 2 * passes(starts(h, size, stride), starts(w, size, stride));
     }
     form.addEventListener("input", satPasses);
     form.addEventListener("change", satPasses);

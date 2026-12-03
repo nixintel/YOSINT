@@ -47,7 +47,7 @@
   <dl class="kv small">
     <dt>Model</dt><dd>{{ first.model_snapshot.name }}</dd>
     <dt>Confidence</dt><dd>{{ first.params.conf }} · {{ first.params.imgsz }} px</dd>
-    <dt>Tiles</dt><dd>{% if first.params.tiling %}{{ first.params.tile_size }} px, overlap {{ first.params.tile_overlap }}{% if first.params.full_image_pass %}, plus a whole-image pass{% endif %}{% else %}off{% endif %}</dd>
+    <dt>Tiles</dt><dd>{% if first.params.tiling %}{{ first.params.tile_size }} px, overlap {{ first.params.tile_overlap }}{% if first.params.full_image_pass %}, plus a whole-image pass{% endif %}{% else %}off{% endif %}{% if first.params.rotation_passes %}; rotation passes (4 angles){% endif %}</dd>
     <dt>Duplicate overlap</dt><dd>{{ first.params.iou }}</dd>
     <dt>Classes</dt><dd>{% if class_names %}{{ class_names|join:", " }}{% else %}all{% endif %}</dd>
   </dl>

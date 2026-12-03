@@ -81,8 +81,9 @@
       <dt>Ground resolution</dt><dd>{% if job.result.gsd_m %}{{ job.result.gsd_m|floatformat:3 }} m/pixel ({% if job.result.gsd_source == 'geotiff' %}from the GeoTIFF{% else %}entered by you{% endif %}){% else %}unknown{% endif %}</dd>
       <dt>Model</dt><dd>{{ job.model_snapshot.name }} ({% if job.result.model_task == 'obb' %}rotated boxes{% else %}upright boxes{% endif %})</dd>
       <dt>Confidence</dt><dd>{{ job.params.conf }} · {{ job.params.imgsz }} px</dd>
-      <dt>Tiles</dt><dd>{% if job.result.tiles %}{{ job.result.tile_grid.0 }} × {{ job.result.tile_grid.1 }} = {{ job.result.tiles }} of {{ job.params.tile_size }} px, overlap {{ job.params.tile_overlap }}{% if job.params.full_image_pass %}, plus a whole-image pass{% endif %}{% else %}none (one pass){% endif %}</dd>
+      <dt>Tiles</dt><dd>{% if job.result.tiles %}{{ job.result.tile_grid.0 }} × {{ job.result.tile_grid.1 }} = {{ job.result.tiles }} of {{ job.params.tile_size }} px, overlap {{ job.params.tile_overlap }}{% if job.params.full_image_pass %}, plus a whole-image pass{% endif %}{% else %}none (one pass){% endif %}{% if job.result.rotations > 1 %}; repeated at 0°, 90°, 180° and 270°{% endif %}</dd>
       <dt>Duplicates merged</dt><dd>{{ job.result.merged_away|intcomma }} of {{ job.result.raw_detections|intcomma }} raw detections</dd>
+      {% if job.result.rotations > 1 %}<dt>Rotation passes</dt><dd>{{ job.result.found_by_rotation }} object{{ job.result.found_by_rotation|pluralize }} found only when the image was turned</dd>{% endif %}
       <dt>Took</dt><dd>{{ job.duration_s|floatformat:1 }} s on {{ job.device }}</dd>
     </dl>
     <details style="margin-top:.75rem"><summary>Exact settings (JSON)</summary><pre>{{ params_json }}</pre></details>

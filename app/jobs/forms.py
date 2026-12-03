@@ -109,6 +109,7 @@ def satellite_params_from_post(post):
         conf=val("conf", 0.25), iou=val("iou", 0.5), imgsz=val("imgsz", 1024),
         classes=[int(c) for c in post.getlist("classes") if str(c).strip().isdigit()],
         tiling=_on(post, "tiling"), tile_size=val("tile_size", 1024), tile_overlap=val("tile_overlap", 0.2),
-        full_image_pass=_on(post, "full_image_pass"), bands=[int(b) for b in bands],
+        full_image_pass=_on(post, "full_image_pass"), rotation_passes=_on(post, "rotation_passes"),
+        bands=[int(b) for b in bands],
         gsd_m=val("gsd_m", 0),
     )

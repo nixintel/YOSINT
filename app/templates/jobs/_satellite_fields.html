@@ -36,6 +36,8 @@
     <p class="hint">Without tiling the whole image is shrunk to the image size above and small objects vanish. Leave on for anything bigger than about 1500 px.</p>
     <label><input type="checkbox" name="full_image_pass" {% if sat.full_image_pass %}checked{% endif %}> Also look at the whole image</label>
     <p class="hint">One extra shrunk-down pass that catches objects bigger than a tile (harbours, sports grounds, bridges).</p>
+    <label><input type="checkbox" name="rotation_passes" {% if sat.rotation_passes %}checked{% endif %}> Rotation passes (0°, 90°, 180°, 270°)</label>
+    <p class="hint">Analyses the image four times, turned a quarter each time, and merges the results. Models see objects better at some angles than others, so this finds objects the model was unsure about, such as aircraft that are painted, partly covered or decoys. About 4× slower, and a few more false alarms get through: each object keeps its best score from any angle.</p>
   </div>
   <div>
     <label for="s-tile">Tile size (px)</label>
