@@ -87,15 +87,17 @@ def job_detail(request, pk):
         ctx["tl_params"] = TimelineParams(**tl.get("params", {}))
         ctx["objects_by_class"] = {c["name"]: c.get("objects") for c in tl.get("classes", [])}
         ctx["timeline_data"] = timeline_payload(job, lambda k: reverse("jobs:thumb", args=[job.pk, k]))
-        # keyframes of the same video, pinned on the timeline (latest finished keyframes run)
-        kf_job = (Job.objects.filter(asset=job.asset, type=Job.KEYFRAMES, status=Job.DONE)
-                  .order_by("-finished_at").first())
+        # keyframes pinned on the timeline: this run's own (combined run), else the latest keyframes run
+        kf_job = job if job.result.get("n_keyframes") else (
+            Job.objects.filter(asset=job.asset, type=Job.KEYFRAMES, status=Job.DONE).order_by("-finished_at").first())
         if kf_job:
             ctx["kf_job"] = kf_job
             ctx["timeline_data"]["keyframes"] = [
                 {"n": k.number, "t": k.t_s, "classes": k.classes,
                  "thumb": reverse("jobs:file", args=[kf_job.pk, k.annotated or k.image])}
                 for k in kf_job.keyframes.all()[:2000]]
+    if job.status == Job.DONE:
+        ctx.update(keyframes_context(request, job))
     return render(request, "jobs/detail.html", ctx)
 
 
@@ -245,11 +247,22 @@ def timeline_export(request, pk, fmt):
 
 
 def keyframes_detail(request, job):
+    return render(request, "jobs/detail_keyframes.html", {
+        "job": job, "can_edit": job.project.can_edit(request.user),
+        "params_json": json.dumps(job.params, indent=2), **keyframes_context(request, job),
+    })
+
+
+def keyframes_context(request, job) -> dict:
+    """The keyframe gallery and look-alike groups of a run (fast keyframes, or a combined detection run).
+    Query parameters are kf_class / kf_page / kf_view so they don't clash with the detections table."""
+    if not (job.result or {}).get("n_keyframes") and job.type != Job.KEYFRAMES:
+        return {}
     kfs = job.keyframes.prefetch_related("tags")
-    cls = request.GET.get("class")
+    cls = request.GET.get("kf_class")
     if cls:
         kfs = kfs.filter(classes__contains=[cls])
-    page = Paginator(kfs, 48).get_page(request.GET.get("page"))
+    page = Paginator(kfs, 48).get_page(request.GET.get("kf_page"))
     groups, singles = [], []
     if job.result.get("n_groups"):
         for g in job.crop_groups.select_related("cover").prefetch_related("crops__keyframe", "tags"):
@@ -263,13 +276,11 @@ def keyframes_detail(request, job):
     if not job.result.get("n_groups"):
         loose_crops = list(job.crops.exclude(image="").select_related("keyframe")
                            .order_by("class_name", "-conf")[:300])
-    return render(request, "jobs/detail_keyframes.html", {
-        "job": job, "page": page, "cls": cls, "can_edit": job.project.can_edit(request.user),
-        "params_json": json.dumps(job.params, indent=2), "groups": groups, "singles": singles,
-        "loose_crops": loose_crops,
-        "show_annotated": request.GET.get("view", "annotated") != "clean",
+    return {
+        "kf_page": page, "kf_cls": cls, "groups": groups, "singles": singles, "loose_crops": loose_crops,
+        "show_annotated": request.GET.get("kf_view", "annotated") != "clean",
         "can_stitch": job.project.can_edit(request.user) and job.status == Job.DONE and job.result.get("n_keyframes", 0) >= 2,
-    })
+    }
 
 
 _FILE_RE = re.compile(r"^(keyframes/kf\d{4}(_annotated)?|crops/kf\d{4}_\d{2}|crops/d\d+|panorama|frames/f\d{3})\.jpg$")
@@ -318,7 +329,7 @@ def keyframes_zip(request, pk):
     import zipfile
 
     job = get_job(request.user, pk)
-    if job.type != Job.KEYFRAMES or job.status != Job.DONE:
+    if job.status != Job.DONE or not (job.result or {}).get("n_keyframes"):
         raise Http404
     stem = f"{Path(job.asset.original_name).stem}_keyframes"
     tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
@@ -373,7 +384,7 @@ def panorama_from_keyframes(request, pk):
     from .schemas import panorama_defaults
 
     src = get_job(request.user, pk, write=True)
-    if src.type != Job.KEYFRAMES or src.status != Job.DONE:
+    if src.status != Job.DONE or not (src.result or {}).get("n_keyframes"):
         raise Http404
     try:
         base = panorama_defaults().model_copy(update={"source": "keyframes", "keyframe_job_id": src.pk})

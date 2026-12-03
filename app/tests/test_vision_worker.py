@@ -413,3 +413,131 @@ class SatelliteEndToEndTests(TestCase):
         self.assertEqual(job.status, "done", job.error)
         self.assertEqual(job.result["model_task"], "obb")
         self.assertEqual(job.result["tiles"], 0)
+
+
+@unittest.skipUnless(HAS_ML, "worker-only test (needs OpenCV)")
+class KeyframeSelectorTests(unittest.TestCase):
+    """The rules the combined run uses to pick keyframes from detections it already has."""
+
+    def setUp(self):
+        self.out = Path(tempfile.mkdtemp())
+        self.rng = __import__("numpy").random.default_rng(0)
+
+    def tearDown(self):
+        shutil.rmtree(self.out, ignore_errors=True)
+
+    def _sel(self, **kw):
+        from vision.keyframes import KeyframeParams, KeyframeSelector
+
+        min_conf, rearm = kw.pop("min_conf", 0.0), kw.pop("rearm", True)
+        p = KeyframeParams(**{"cooldown_s": 3.0, "dedupe_hamming": 0, "save_annotated": False, **kw})
+        return KeyframeSelector(p, (200, 100), self.out, min_conf=min_conf, rearm_when_away=rearm)
+
+    def _frame(self):
+        return self.rng.integers(0, 255, (100, 200, 3), dtype="uint8")  # different every time: no dedupe hits
+
+    @staticmethod
+    def _det(name="person", tid=None, box=(10, 10, 50, 50), conf=0.9):
+        return {"class_id": 0, "class_name": name, "conf": conf, "bbox": list(box), "track_id": tid}
+
+    def test_per_track_new_object_triggers_while_first_in_view(self):
+        s = self._sel()
+        s.feed(self._frame(), 0, 0.0, [self._det(tid=1)])
+        s.feed(self._frame(), 5, 0.5, [self._det(tid=1)])                      # same person: no new keyframe
+        s.feed(self._frame(), 10, 1.0, [self._det(tid=1), self._det(tid=2)])  # second person walks in
+        self.assertEqual([k["t"] for k in s.result.keyframes], [0.0, 1.0])
+
+    def test_without_tracking_cooldown_is_per_class(self):
+        s = self._sel()
+        s.feed(self._frame(), 0, 0.0, [self._det()])
+        s.feed(self._frame(), 10, 1.0, [self._det(), self._det(box=(100, 10, 150, 50))])
+        s.feed(self._frame(), 20, 2.0, [self._det("car")])
+        self.assertEqual([k["new"] for k in s.result.keyframes], [["person"], ["car"]])
+
+    def test_retriggers_only_after_away_for_cooldown(self):
+        s = self._sel(cooldown_s=2.0)
+        for t in (0.0, 1.0, 2.5, 4.0):  # seen continuously: one keyframe
+            s.feed(self._frame(), int(t * 10), t, [self._det(tid=1)])
+        s.feed(self._frame(), 70, 7.0, [self._det(tid=1)])  # away 3 s, back
+        self.assertEqual([k["t"] for k in s.result.keyframes], [0.0, 7.0])
+
+    def test_fast_keyframes_recapture_every_cooldown(self):
+        s = self._sel(cooldown_s=2.0, rearm=False)  # fast keyframes: at most one per class per cooldown
+        for t in (0.0, 1.0, 2.5, 4.0, 5.0):
+            s.feed(self._frame(), int(t * 10), t, [self._det()])
+        self.assertEqual([k["t"] for k in s.result.keyframes], [0.0, 2.5, 5.0])
+
+    def test_zone_and_min_conf_filter(self):
+        s = self._sel(zone=(0.5, 0.0, 1.0, 1.0), min_conf=0.5)
+        s.feed(self._frame(), 0, 0.0, [self._det(box=(10, 10, 50, 50))])            # centre outside the zone
+        s.feed(self._frame(), 1, 0.1, [self._det(box=(120, 10, 160, 50), conf=0.3)])  # too weak
+        self.assertEqual(s.result.keyframes, [])
+        s.feed(self._frame(), 2, 0.2, [self._det(box=(120, 10, 160, 50), conf=0.8)])
+        self.assertEqual(len(s.result.keyframes), 1)
+
+    def test_dedupe_and_max(self):
+        frame = self._frame()
+        s = self._sel(dedupe_hamming=6)
+        s.feed(frame, 0, 0.0, [self._det(tid=1)])
+        s.feed(frame.copy(), 1, 0.1, [self._det(tid=2)])  # new object, but the same picture
+        self.assertEqual(len(s.result.keyframes), 1)
+        s = self._sel(max_keyframes=2)
+        self.assertFalse(s.feed(self._frame(), 0, 0.0, [self._det(tid=1)]))
+        self.assertTrue(s.feed(self._frame(), 1, 0.1, [self._det(tid=2)]))
+        self.assertTrue(s.result.stopped_at_max)
+
+    def test_frame_size_overrides_metadata(self):
+        from vision.keyframes import KeyframeParams, KeyframeSelector
+
+        s = KeyframeSelector(KeyframeParams(zone=(0.5, 0, 1, 1), dedupe_hamming=0, save_annotated=False),
+                             (0, 0), self.out)
+        s.feed(self._frame(), 0, 0.0, [self._det(box=(120, 10, 160, 50))])
+        self.assertEqual(s.zone_px, (100, 0, 200, 100))
+        self.assertEqual(len(s.result.keyframes), 1)
+
+
+@unittest.skipUnless(HAS_ML, "worker-only test (needs ultralytics)")
+@override_settings(MEDIA_ROOT=TMP, UPLOAD_TMP_DIR=Path(TMP) / "tmp", CELERY_TASK_ALWAYS_EAGER=True)
+class CombinedVideoAnalysisTests(TestCase):
+    """One detection pass that also saves keyframes, cut-outs and look-alike groups."""
+
+    def setUp(self):
+        from assets.services import ingest_upload
+        from mlmodels.tasks import register_bundled
+        from projects.models import Project
+        from ultralytics.utils import ASSETS
+
+        register_bundled()
+        self.user = get_user_model().objects.create_user("c", password="pw-123456!")
+        project = Project.objects.create(owner=self.user, name="Combined")
+        Path(TMP).mkdir(parents=True, exist_ok=True)
+        out = Path(TMP) / "combined.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-i", str(Path(ASSETS) / "bus.jpg"), "-t", "3",
+                        "-r", "10", "-vf", "crop=640:640:x='t*40':y=100,scale=640:640", "-pix_fmt", "yuv420p",
+                        str(out)], check=True)
+        self.asset = ingest_upload(project, SimpleUploadedFile("combined.mp4", out.read_bytes()), self.user)
+
+    def test_detect_with_keyframes(self):
+        from jobs.models import Crop
+        from jobs.schemas import DetectKeyframes, DetectParams
+        from jobs.services import create_detect_job
+
+        kf = DetectKeyframes(min_conf=0.3, cooldown_s=10, dedupe_hamming=0, group_similar=True)
+        job = create_detect_job(self.user, self.asset, DetectParams(conf=0.3, vid_stride=2, track=True, keyframes=kf))
+        job.refresh_from_db()
+        self.assertEqual(job.status, "done", job.error)
+        self.assertNotIn("keyframes_error", job.result)
+        self.assertEqual(job.result["frames_processed"], 15)
+        n = job.result["n_keyframes"]
+        self.assertGreaterEqual(n, 1)
+        self.assertEqual(job.keyframes.count(), n)
+        self.assertIn("person", job.result["keyframes_per_class"])
+        kf1 = job.keyframes.order_by("number").first()
+        self.assertTrue((job.output_dir / kf1.image).is_file())
+        self.assertTrue((job.output_dir / kf1.annotated).is_file())
+        crops = Crop.objects.filter(job=job)
+        self.assertTrue(crops.exists())
+        self.assertTrue(crops.exclude(track_id=None).exists(), "tracked objects keep their ID on the cut-out")
+        self.assertTrue(crops.exclude(embedding=None).exists(), "grouping embeds the cut-outs")
+        self.assertTrue((job.output_dir / "annotated.mp4").is_file(), "the detection outputs are unchanged")
+        self.assertTrue(job.result.get("timeline"))

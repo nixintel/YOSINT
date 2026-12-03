@@ -25,9 +25,9 @@
   <div class="row">
     <h2 style="margin:0">Analyse</h2>
     <div class="tabs" role="tablist" style="margin:0">
-      <a href="?tab=detect" data-tab="detect" role="tab">Object detection</a>
+      <a href="?tab=detect" data-tab="detect" role="tab">{% if asset.is_video %}Video analysis{% else %}Object detection{% endif %}</a>
       {% if asset.is_video %}
-      <a href="?tab=keyframes" data-tab="keyframes" role="tab">Keyframes</a>
+      <a href="?tab=keyframes" data-tab="keyframes" role="tab">Fast keyframes</a>
       <a href="?tab=panorama" data-tab="panorama" role="tab">Panorama</a>
       {% elif sat_models %}
       <a href="?tab=satellite" data-tab="satellite" role="tab">Satellite / large image</a>
@@ -37,7 +37,7 @@
   {% if prefilled %}<p class="small"><span class="badge ok">Settings copied from an earlier run</span> Change what you need and run again. <a href="?tab={{ prefilled }}">Back to the defaults</a></p>{% endif %}
   {% if detect_models %}
   <div data-panel="detect">
-    <p class="small muted">Find and label objects{% if asset.is_video %} in every frame, with tracking and a timeline{% endif %}.</p>
+    <p class="small muted">{% if asset.is_video %}Find, label and track objects through the video: annotated video, timeline of who/what was seen when, and (optionally) keyframes with cut-outs, all in one pass.{% else %}Find and label objects.{% endif %}</p>
     <form method="post" action="{% url 'jobs:detect-create' asset.pk %}" data-analyse data-stride="vid_stride"
           data-bench="{{ bench_fps|default_if_none:'' }}" data-frames="{% if asset.kind == 'video' %}{{ asset.frame_count|default:1 }}{% else %}1{% endif %}">
       {% csrf_token %}
@@ -49,21 +49,22 @@
           <p class="hint">Ctrl/Cmd-click to choose several. Leave empty to detect everything the model knows.</p>
         </div>
       </div>
+      {% if asset.is_video %}{% include "jobs/_detect_keyframe_fields.html" %}{% endif %}
       <div class="row" style="margin-top:1rem">
-        <button class="primary" type="submit">Run detection</button>
+        <button class="primary" type="submit">{% if asset.is_video %}Run analysis{% else %}Run detection{% endif %}</button>
         <span class="small muted">Estimated time: <span data-eta>…</span></span>
       </div>
     </form>
   </div>
   {% if asset.is_video %}
   <div data-panel="keyframes" hidden>
-    <p class="small muted">Save the moments when objects appear in an area you choose, as still images. Optionally cut out each object and group the ones that look alike.</p>
+    <p class="small muted">Keyframes only, as fast as possible: YOLO runs only on the watch zone and only when something moves there, so long and mostly quiet footage (CCTV, dashcams) is processed quickly. No annotated video or timeline. To get keyframes together with full detection and a timeline, use <a href="?tab=detect">Video analysis</a>.</p>
     <form method="post" action="{% url 'jobs:keyframes-create' asset.pk %}" data-analyse data-stride="check_every_n"
           data-eta-prefix="up to " data-bench="{{ bench_fps|default_if_none:'' }}" data-frames="{{ asset.frame_count|default:1 }}">
       {% csrf_token %}
       {% include "jobs/_keyframe_fields.html" %}
       <div class="row" style="margin-top:1rem">
-        <button class="primary" type="submit">Extract keyframes</button>
+        <button class="primary" type="submit">Extract keyframes (fast)</button>
         <span class="small muted">Estimated time: <span data-eta>…</span> (much less when motion gating skips quiet frames)</span>
       </div>
     </form>
@@ -126,7 +127,7 @@
         <td class="small">{{ j.model_snapshot.name|default:"?" }}</td>
         <td class="small muted">{% if j.type == "panorama" %}{% if j.params.source == "keyframes" %}{{ j.params.keyframes|length }} keyframes{% else %}{{ j.params.start_s }}–{% if j.params.end_s %}{{ j.params.end_s }}{% else %}end{% endif %} s · every {{ j.params.interval_s }} s{% endif %} · {{ j.params.stitch_mode }}{% if j.params.mask_objects %} · masked{% endif %}{% else %}conf {{ j.params.conf }} · {{ j.params.imgsz }} px{% endif %}{% if j.type == "keyframes" %} · every {{ j.params.check_every_n }} · cooldown {{ j.params.cooldown_s }} s{% if j.params.use_motion %} · motion{% endif %}{% elif j.type == "detect" and asset.is_video %} · every {{ j.params.vid_stride }}{% if j.params.track %} · tracked{% endif %}{% elif j.type == "satellite" %} · {% if j.params.tiling %}{{ j.params.tile_size }} px tiles{% else %}no tiling{% endif %}{% endif %}</td>
         <td><span class="badge st-{{ j.status }}" data-job-badge>{{ j.get_status_display }}</span> <span class="small muted" data-job-pct>{% if j.is_active %}{% widthratio j.progress 1 100 %}%{% endif %}</span></td>
-        <td class="small" data-job-result>{% if j.status == 'done' %}{% if j.type == 'keyframes' %}{{ j.result.n_keyframes }} keyframes{% if j.result.n_groups %} · {{ j.result.n_groups }} groups{% endif %}{% elif j.type == 'panorama' %}{{ j.result.width }} × {{ j.result.height }} px · {{ j.result.n_frames_used }} frames{% else %}{{ j.result.total_detections }} detections{% endif %}{% endif %}</td>
+        <td class="small" data-job-result>{% if j.status == 'done' %}{% if j.type == 'keyframes' %}{{ j.result.n_keyframes }} keyframes{% if j.result.n_groups %} · {{ j.result.n_groups }} groups{% endif %}{% elif j.type == 'panorama' %}{{ j.result.width }} × {{ j.result.height }} px · {{ j.result.n_frames_used }} frames{% else %}{{ j.result.total_detections }} detections{% if j.result.n_keyframes %} · {{ j.result.n_keyframes }} keyframes{% endif %}{% endif %}{% endif %}</td>
         <td><a href="{% url 'jobs:detail' j.pk %}">Open</a></td>
       </tr>
     {% endfor %}

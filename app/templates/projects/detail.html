@@ -87,7 +87,7 @@
 {% for j in jobs %}
   <tr data-job="{{ j.pk }}" {% if j.is_active %}data-active{% endif %}><td><a href="{% url 'jobs:detail' j.pk %}">{{ j.get_type_display }}</a>{% if j.batch %} <a class="small" href="{% url 'jobs:batch' j.batch %}" title="Runs started together on several images">· batch</a>{% endif %}</td><td>{{ j.asset.original_name }}</td>
   <td><span class="badge st-{{ j.status }}" data-job-badge>{{ j.get_status_display }}</span> <span class="small muted" data-job-pct>{% if j.is_active %}{% widthratio j.progress 1 100 %}%{% endif %}</span></td>
-  <td data-job-result>{% if j.status == 'done' %}{% if j.type == 'keyframes' %}{{ j.result.n_keyframes }} keyframes{% elif j.type == 'panorama' %}{{ j.result.width }} × {{ j.result.height }} px{% else %}{{ j.result.total_detections }} detections{% endif %}{% endif %}</td><td class="muted">{{ j.created_at|naturaltime }}</td></tr>
+  <td data-job-result>{% if j.status == 'done' %}{% if j.type == 'keyframes' %}{{ j.result.n_keyframes }} keyframes{% elif j.type == 'panorama' %}{{ j.result.width }} × {{ j.result.height }} px{% else %}{{ j.result.total_detections }} detections{% if j.result.n_keyframes %} · {{ j.result.n_keyframes }} keyframes{% endif %}{% endif %}{% endif %}</td><td class="muted">{{ j.created_at|naturaltime }}</td></tr>
 {% endfor %}
 </tbody></table>
 </div>

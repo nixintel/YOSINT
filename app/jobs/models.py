@@ -179,6 +179,7 @@ class Crop(models.Model):
     class_name = models.CharField(max_length=100, db_index=True)
     conf = models.FloatField()
     bbox = models.JSONField(default=list)
+    track_id = models.IntegerField(null=True, blank=True, help_text="Tracker ID (combined detection runs).")
     image = models.CharField(max_length=200, blank=True)
     embedding = VectorField(null=True, blank=True, help_text="L2-normalised appearance embedding.")
     group = models.ForeignKey(CropGroup, on_delete=models.SET_NULL, null=True, blank=True, related_name="crops")

@@ -13,7 +13,7 @@ def _sections():
                             satellite_params_from_post, timeline_params_from_post)
 
     return {
-        "detect": (detect_params_from_post, {"classes"}, "Detection"),
+        "detect": (detect_params_from_post, {"classes", "keyframes"}, "Detection"),
         "timeline": (timeline_params_from_post, set(), "Timeline"),
         "keyframes": (keyframe_params_from_post, {"classes"}, "Keyframe"),
         "panorama": (panorama_params_from_post,

@@ -80,7 +80,8 @@ def create_panorama_job(user, asset, params: PanoramaParams) -> Job:
     if not asset.is_video:
         raise JobRejected("Panoramas are made from videos.")
     if params.source == "keyframes":
-        src = Job.objects.filter(pk=params.keyframe_job_id, asset=asset, type=Job.KEYFRAMES, status=Job.DONE).first()
+        src = Job.objects.filter(pk=params.keyframe_job_id, asset=asset, type__in=(Job.KEYFRAMES, Job.DETECT),
+                                 status=Job.DONE).first()
         if src is None:
             raise JobRejected("That keyframes run was not found for this video.")
         found = set(src.keyframes.filter(number__in=params.keyframes).values_list("number", flat=True))

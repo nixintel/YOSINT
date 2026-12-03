@@ -107,6 +107,7 @@ def sat_model_info(m) -> dict:
 def analysis_context(user, asset, from_job=None) -> dict:
     from core.tasks import load_workers
     from jobs.schemas import (IMGSZ_MAX, IMGSZ_MIN, IMGSZ_STEP, SAT_IMGSZ_MAX, WARP_CHOICES, detect_defaults,
+                              detect_keyframe_defaults,
                               keyframe_defaults, panorama_defaults, satellite_defaults)
     from jobs.services import detect_models_for, eta_seconds, satellite_models_for
     from mlmodels.models import MLModel
@@ -142,6 +143,8 @@ def analysis_context(user, asset, from_job=None) -> dict:
         "max_batch": _max_batch(),
         "model_classes": {str(m.pk): m.class_choices() for m in list(models) + list(sat_models)},
         "defaults": defaults,
+        "kfd": defaults.keyframes or detect_keyframe_defaults(),
+        "with_keyframes": defaults.keyframes is not None if "detect" in prefill else True,
         "imgsz_range": (IMGSZ_MIN, IMGSZ_MAX, IMGSZ_STEP),
         "bench_fps": bench,
         "eta": eta_seconds(asset, defaults, bench),

@@ -18,6 +18,47 @@ def snap_imgsz(v: int) -> int:
     return min(max(snapped, IMGSZ_MIN), IMGSZ_MAX)
 
 
+class DetectKeyframes(BaseModel):
+    """Keyframes picked during a video detection run (one pass over the video for both)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    min_conf: float = Field(0.5, ge=0, le=1, description="Only objects at least this confident make keyframes.")
+    zone_left: float = Field(0.0, ge=0, le=1, description="Watch zone, as fractions of the frame (0-1).")
+    zone_top: float = Field(0.0, ge=0, le=1)
+    zone_right: float = Field(1.0, ge=0, le=1)
+    zone_bottom: float = Field(1.0, ge=0, le=1)
+    cooldown_s: float = Field(3.0, ge=0, le=3600, description="An object (or class, without tracking) must be out "
+                                                              "of view this long before it triggers again (s).")
+    max_keyframes: int = Field(500, ge=1, le=5000)
+    dedupe_hamming: int = Field(6, ge=0, le=32, description="Skip near-identical frames (0 = off).")
+    save_annotated: bool = True
+    save_crops: bool = True
+    crop_padding: float = Field(0.1, ge=0, le=1)
+    group_similar: bool = Field(False, description="Group cut-outs that look alike (saves cut-outs automatically).")
+    similarity_threshold: float = Field(0.55, ge=0, le=1)
+
+    @field_validator("min_conf", "crop_padding", "similarity_threshold", "cooldown_s", mode="after")
+    @classmethod
+    def _r2(cls, v):
+        return round2(v)
+
+    @field_validator("zone_left", "zone_top", "zone_right", "zone_bottom", mode="after")
+    @classmethod
+    def _r3(cls, v):
+        return round(float(v), 3)
+
+    @model_validator(mode="after")
+    def _zone(self):
+        if self.zone_right - self.zone_left < 0.01 or self.zone_bottom - self.zone_top < 0.01:
+            raise ValueError("Watch zone: right must be greater than left, and bottom greater than top.")
+        return self
+
+    @property
+    def zone(self) -> tuple[float, float, float, float]:
+        return (self.zone_left, self.zone_top, self.zone_right, self.zone_bottom)
+
+
 class DetectParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -28,6 +69,8 @@ class DetectParams(BaseModel):
     vid_stride: int = Field(1, ge=1, le=30, description="Analyse every Nth video frame.")
     track: bool = Field(True, description="Track objects across video frames (gives IDs for the timeline).")
     tracker: Literal["bytetrack", "botsort"] = "bytetrack"
+    keyframes: DetectKeyframes | None = Field(None, description="Videos: also save keyframes in the same pass. "
+                                                                "Empty = detection only.")
 
     @field_validator("conf", mode="after")
     @classmethod
@@ -38,6 +81,16 @@ class DetectParams(BaseModel):
     @classmethod
     def _imgsz(cls, v):
         return snap_imgsz(v)
+
+
+def detect_keyframe_defaults() -> DetectKeyframes:
+    """Keyframe options for a combined run, taken from the global keyframe defaults where they overlap."""
+    kf = keyframe_defaults()
+    return DetectKeyframes(min_conf=kf.conf, zone_left=kf.zone_left, zone_top=kf.zone_top, zone_right=kf.zone_right,
+                           zone_bottom=kf.zone_bottom, cooldown_s=kf.cooldown_s, max_keyframes=kf.max_keyframes,
+                           dedupe_hamming=kf.dedupe_hamming, save_annotated=kf.save_annotated,
+                           crop_padding=kf.crop_padding, group_similar=kf.group_similar,
+                           similarity_threshold=kf.similarity_threshold)
 
 
 def detect_defaults() -> DetectParams:

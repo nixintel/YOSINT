@@ -257,7 +257,7 @@ def _add_run(zf: ExportZip, r: Job, folder: str, stem: str, p: dict) -> list[str
         _timeline(zf, r, folder)
     if r.type == Job.SATELLITE:
         _satellite_extras(zf, r, folder, stem, media)
-    if r.type == Job.KEYFRAMES:
+    if r.type == Job.KEYFRAMES or (r.type == Job.DETECT and res.get("n_keyframes")):
         _keyframes(zf, r, folder, media, labels)
     if r.type == Job.PANORAMA:
         pano = getattr(r, "panorama", None)
@@ -341,19 +341,22 @@ def _keyframes(zf: ExportZip, r: Job, folder: str, media: bool, labels: bool):
             w.writerow([kf.number, kf.t_s, kf.frame_idx, kf.image if media else "",
                         (kf.annotated or "") if media else "", "; ".join(kf.classes), kf.n_detections,
                         "; ".join(kf_tags.get(kf.pk, [])), kf.notes])
+    rows = []  # copy the cut-outs first: the ZIP takes one open entry at a time, so not while the CSV is open
+    for kf in kfs:
+        for c in kf.crops.all():
+            seen.setdefault(c.class_id, c.class_name)
+            arc = ""
+            if media and c.image:
+                sub = f"group_{c.group.number:03d}_{safe_name(c.class_name)}" if c.group else safe_name(c.class_name)
+                arc = f"cutouts/{sub}/{Path(c.image).name}"
+                if not zf.file(r.output_dir / c.image, folder + arc):
+                    arc = ""
+            rows.append([kf.number, kf.t_s, c.class_id, c.class_name, c.conf, *list(c.bbox)[:4],
+                         c.group.number if c.group else "", arc, "" if c.track_id is None else c.track_id])
     with zf.csv(folder + "objects.csv") as w:
-        w.writerow(["keyframe", "t_s", "class_id", "class_name", "conf", "x1", "y1", "x2", "y2", "group", "cut_out"])
-        for kf in kfs:
-            for c in kf.crops.all():
-                seen.setdefault(c.class_id, c.class_name)
-                arc = ""
-                if media and c.image:
-                    sub = f"group_{c.group.number:03d}_{safe_name(c.class_name)}" if c.group else safe_name(c.class_name)
-                    arc = f"cutouts/{sub}/{Path(c.image).name}"
-                    if not zf.file(r.output_dir / c.image, folder + arc):
-                        arc = ""
-                w.writerow([kf.number, kf.t_s, c.class_id, c.class_name, c.conf, *list(c.bbox)[:4],
-                            c.group.number if c.group else "", arc])
+        w.writerow(["keyframe", "t_s", "class_id", "class_name", "conf", "x1", "y1", "x2", "y2", "group", "cut_out",
+                    "track_id"])
+        w.writerows(rows)
     groups = list(r.crop_groups.all())
     if groups:
         with zf.csv(folder + "groups.csv") as w:

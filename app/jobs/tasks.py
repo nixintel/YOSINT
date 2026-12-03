@@ -39,9 +39,24 @@ def run_detect(self, job_id: str):
         return Job.objects.filter(pk=job.pk, status=Job.CANCELLING).exists()
 
     shutil.rmtree(job.output_dir, ignore_errors=True)
+    kfp = p.get("keyframes") if asset.is_video else None
+    selector = None
+    if kfp:  # combined run: keyframes picked from the same detection pass
+        from vision import keyframes as vk
+
+        selector = vk.KeyframeSelector(
+            vk.KeyframeParams(zone=(kfp["zone_left"], kfp["zone_top"], kfp["zone_right"], kfp["zone_bottom"]),
+                              cooldown_s=kfp["cooldown_s"], max_keyframes=kfp["max_keyframes"],
+                              dedupe_hamming=kfp["dedupe_hamming"], save_annotated=kfp["save_annotated"],
+                              save_crops=kfp["save_crops"], crop_padding=kfp["crop_padding"]),
+            (asset.width or 0, asset.height or 0), job.output_dir, need_crops=kfp.get("group_similar", False),
+            min_conf=kfp["min_conf"], rearm_when_away=True)
     try:
         if asset.is_video:
-            res = vd.detect_video(src, job.model.worker_path(), params, device, job.output_dir, progress, cancelled)
+            res = vd.detect_video(
+                src, job.model.worker_path(), params, device, job.output_dir, progress, cancelled,
+                on_frame=(lambda f, i, t, d: selector.feed(f, i, t, d)) if selector else None,
+                status=(lambda: f" · {len(selector.result.keyframes)} keyframes") if selector else None)
         else:
             res = vd.detect_image(src, job.model.worker_path(), params, device, job.output_dir, progress)
     except vd.Cancelled:
@@ -71,6 +86,16 @@ def run_detect(self, job_id: str):
     result = vd.summarise(res.detections, tracked=params.track)
     result.update(outputs=res.outputs, frames_total=res.frames_total, frames_processed=res.frames_processed,
                   seconds=res.seconds, fps_processed=res.fps_processed)
+
+    if selector is not None:
+        try:
+            stats = _store_keyframes(job, selector.result.keyframes, device, kfp.get("group_similar", False),
+                                     kfp["similarity_threshold"], cancelled)
+            result.update(stats, kf_frames_detected=selector.result.frames_detected,
+                          kf_stopped_at_max=selector.result.stopped_at_max)
+        except Exception as exc:  # keep the detections even if keyframes can't be saved or grouped
+            log.exception("Keyframes of job %s failed", job_id)
+            result["keyframes_error"] = f"{exc.__class__.__name__}: {exc}"[:500] or "cancelled"
 
     if asset.is_video and res.detections:
         from vision.crops import extract_video_thumbs
@@ -133,7 +158,7 @@ def run_keyframes(self, job_id: str):
     from vision import keyframes as vk
     from vision.detect import Cancelled
 
-    from .models import Crop, Job, Keyframe
+    from .models import Job
 
     job, device = _start(job_id)
     if job is None:
@@ -153,24 +178,8 @@ def run_keyframes(self, job_id: str):
     try:
         res = vk.extract_keyframes(src, job.model.worker_path(), params, device, job.output_dir,
                                    need_crops=p.get("group_similar", False), progress=progress, cancelled=cancelled)
-        Job.objects.filter(pk=job.pk).update(message="Saving keyframes")
-        crop_rows = []
-        for kf in res.keyframes:
-            k = Keyframe.objects.create(
-                job=job, number=kf["number"], frame_idx=kf["frame_idx"], t_s=kf["t"], image=kf["image"],
-                annotated=kf["annotated"] or "", motion_area=kf["motion_area"],
-                classes=sorted({d["class_name"] for d in kf["detections"]}), n_detections=len(kf["detections"]))
-            for d in kf["detections"]:
-                crop_rows.append(Crop(job=job, keyframe=k, class_id=d["class_id"], class_name=d["class_name"][:100],
-                                      conf=d["conf"], bbox=d["bbox"], image=d["crop"] or ""))
-        Crop.objects.bulk_create(crop_rows, batch_size=2000)
-
-        n_groups = 0
-        if p.get("group_similar") and crop_rows:
-            if cancelled():
-                raise Cancelled()
-            Job.objects.filter(pk=job.pk).update(message="Grouping similar objects", progress=0.99)
-            n_groups = _group_crops(job, device, p["similarity_threshold"])
+        stats = _store_keyframes(job, res.keyframes, device, p.get("group_similar", False),
+                                 p["similarity_threshold"], cancelled)
     except Cancelled:
         shutil.rmtree(job.output_dir, ignore_errors=True)
         job.keyframes.all().delete()
@@ -181,15 +190,8 @@ def run_keyframes(self, job_id: str):
         _finish(job, Job.FAILED, error=f"{exc.__class__.__name__}: {exc}"[:4000], message="Failed")
         return
 
-    per_class: dict[str, int] = {}
-    for kf in res.keyframes:
-        for name in {d["class_name"] for d in kf["detections"]}:
-            per_class[name] = per_class.get(name, 0) + 1
     result = {
-        "n_keyframes": len(res.keyframes),
-        "n_crops": len(crop_rows),
-        "n_groups": n_groups,
-        "keyframes_per_class": dict(sorted(per_class.items(), key=lambda kv: -kv[1])),
+        **stats,
         "frames_total": res.frames_total,
         "frames_checked": res.frames_checked,
         "frames_with_motion": res.frames_with_motion,
@@ -198,6 +200,39 @@ def run_keyframes(self, job_id: str):
         "seconds": res.seconds,
     }
     _finish(job, Job.DONE, progress=1.0, message="Done", result=result)
+
+
+def _store_keyframes(job, keyframes: list[dict], device: str, group_similar: bool, threshold: float,
+                     cancelled) -> dict:
+    """Save keyframes and their objects (and look-alike groups). Returns the summary fields for job.result."""
+    from vision.detect import Cancelled
+
+    from .models import Crop, Job, Keyframe
+
+    Job.objects.filter(pk=job.pk).update(message="Saving keyframes")
+    crop_rows = []
+    for kf in keyframes:
+        k = Keyframe.objects.create(
+            job=job, number=kf["number"], frame_idx=kf["frame_idx"], t_s=kf["t"], image=kf["image"],
+            annotated=kf["annotated"] or "", motion_area=kf["motion_area"],
+            classes=sorted({d["class_name"] for d in kf["detections"]}), n_detections=len(kf["detections"]))
+        for d in kf["detections"]:
+            crop_rows.append(Crop(job=job, keyframe=k, class_id=d["class_id"], class_name=d["class_name"][:100],
+                                  conf=d["conf"], bbox=d["bbox"], image=d["crop"] or "",
+                                  track_id=d.get("track_id")))
+    Crop.objects.bulk_create(crop_rows, batch_size=2000)
+    n_groups = 0
+    if group_similar and crop_rows:
+        if cancelled():
+            raise Cancelled()
+        Job.objects.filter(pk=job.pk).update(message="Grouping similar objects", progress=0.99)
+        n_groups = _group_crops(job, device, threshold)
+    per_class: dict[str, int] = {}
+    for kf in keyframes:
+        for name in {d["class_name"] for d in kf["detections"]}:
+            per_class[name] = per_class.get(name, 0) + 1
+    return {"n_keyframes": len(keyframes), "n_crops": sum(1 for c in crop_rows if c.image),
+            "n_groups": n_groups, "keyframes_per_class": dict(sorted(per_class.items(), key=lambda kv: -kv[1]))}
 
 
 def _group_crops(job, device: str, threshold: float) -> int:

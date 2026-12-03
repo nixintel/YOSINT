@@ -13,6 +13,21 @@ def detect_params_from_post(post) -> DetectParams:
         "track": post.get("track") in ("on", "1", "true", "True"),
         "tracker": post.get("tracker") or "bytetrack",
     }
+    if _on(post, "with_keyframes"):
+        def val(name, default):
+            v = post.get(name)
+            return default if v in (None, "") else v
+
+        data["keyframes"] = {
+            "min_conf": val("kf_min_conf", 0.5),
+            "zone_left": val("zone_left", 0), "zone_top": val("zone_top", 0),
+            "zone_right": val("zone_right", 1), "zone_bottom": val("zone_bottom", 1),
+            "cooldown_s": val("cooldown_s", 3), "max_keyframes": val("max_keyframes", 500),
+            "dedupe_hamming": val("dedupe_hamming", 6),
+            "save_annotated": _on(post, "save_annotated"), "save_crops": _on(post, "save_crops"),
+            "crop_padding": val("crop_padding", 0.1), "group_similar": _on(post, "group_similar"),
+            "similarity_threshold": val("similarity_threshold", 0.55),
+        }
     return DetectParams(**data)
 
 

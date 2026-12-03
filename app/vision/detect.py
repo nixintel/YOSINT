@@ -89,7 +89,11 @@ def detect_image(path: Path, weights: str, params: DetectParams, device: str, ou
 
 
 def detect_video(path: Path, weights: str, params: DetectParams, device: str, out_dir: Path,
-                 progress: ProgressFn | None = None, cancelled: CancelFn | None = None) -> DetectResult:
+                 progress: ProgressFn | None = None, cancelled: CancelFn | None = None,
+                 on_frame: Callable[[object, int, float, list[dict]], object] | None = None,
+                 status: Callable[[], str] | None = None) -> DetectResult:
+    """on_frame(frame, idx, t, detections) is called for every analysed frame, before boxes are drawn on it
+    (the combined run picks keyframes this way); status() adds to the progress message."""
     from ultralytics import YOLO
 
     t0 = time.perf_counter()
@@ -126,6 +130,8 @@ def detect_video(path: Path, weights: str, params: DetectParams, device: str, ou
                 else:
                     r = model.predict(frame, **kw)[0]
                 last = _parse(r, model.names, idx, round(idx / fps, 3), tracked=params.track)
+                if on_frame is not None:
+                    on_frame(frame, idx, idx / fps, last)
                 res.detections.extend(last)
                 res.frames_processed += 1
             if writer is not None:
@@ -137,7 +143,7 @@ def detect_video(path: Path, weights: str, params: DetectParams, device: str, ou
                 if cancelled and cancelled():
                     raise Cancelled()
                 if progress and total:
-                    progress(min(idx / total, 0.99), f"Frame {idx:,} of {total:,}")
+                    progress(min(idx / total, 0.99), f"Frame {idx:,} of {total:,}" + (status() if status else ""))
     finally:
         cap.release()
         if writer is not None:

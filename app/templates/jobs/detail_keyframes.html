@@ -50,100 +50,7 @@
   </div>
 </div>
 
-{% if job.result.n_keyframes %}
-<div class="panel">
-  <div class="row">
-    <h2 style="margin:0">Keyframes</h2>
-    <div class="tabs" style="margin:0">
-      <a href="?{% if cls %}class={{ cls|urlencode }}&{% endif %}view=annotated" class="{% if show_annotated %}active{% endif %}">With boxes</a>
-      <a href="?{% if cls %}class={{ cls|urlencode }}&{% endif %}view=clean" class="{% if not show_annotated %}active{% endif %}">Clean</a>
-    </div>
-    <span class="spacer"></span>
-    <span class="small muted">Show:</span>
-    <a class="badge {% if not cls %}ok{% endif %}" href="?">all</a>
-    {% for name, n in job.result.keyframes_per_class.items %}
-      <a class="badge {% if cls == name %}ok{% endif %}" href="?class={{ name|urlencode }}{% if not show_annotated %}&view=clean{% endif %}">{{ name }} · {{ n }}</a>
-    {% endfor %}
-  </div>
-  {% if can_edit %}{% include "projects/_tagbar.html" with kind="keyframe" project=job.project page_note="on this page" %}{% endif %}
-  <div class="grid kf-grid" style="margin-top:1rem">
-    {% for kf in page.object_list %}
-    {% if show_annotated and kf.annotated %}{% url 'jobs:file' job.pk kf.annotated as src %}{% else %}{% url 'jobs:file' job.pk kf.image as src %}{% endif %}
-    <div class="card" data-pick-card>
-      <a class="thumb" href="{{ src }}" target="_blank" rel="noopener"><img src="{{ src }}" loading="lazy" alt="Keyframe {{ kf.number }} at {{ kf.t_s|floatformat:1 }} s"></a>
-      <div class="body">
-        <div class="row" style="gap:.4rem"><strong>#{{ kf.number }}</strong><span class="mono">{{ kf.t_s|floatformat:1 }} s</span><span class="spacer"></span>
-          {% if can_edit %}<label class="kf-pick" title="Tick to tag several keyframes{% if can_stitch %}, or to stitch two or more into a panorama{% endif %}"><input type="checkbox" {% if can_stitch %}form="stitch-form" name="keyframes" value="{{ kf.number }}" data-kf-pick{% endif %} data-tag-pick="{{ kf.pk }}" data-tag-kind="keyframe"> pick</label>{% endif %}
-          <a class="small" href="{% url 'jobs:file' job.pk kf.image %}?download=1" title="Download the clean frame">⬇</a></div>
-        <div class="small muted">{{ kf.classes|join:", " }}</div>
-        {% include "projects/_tags.html" with kind="keyframe" obj=kf project=job.project compact=True %}
-      </div>
-    </div>
-    {% endfor %}
-  </div>
-  {% if can_stitch %}
-  <form id="stitch-form" method="post" action="{% url 'jobs:panorama-from-keyframes' job.pk %}" class="row" style="margin-top:1rem">
-    {% csrf_token %}
-    <button type="submit" data-stitch-btn disabled>Stitch selected into a panorama</button>
-    <select name="stitch_mode" aria-label="Camera movement">
-      <option value="panorama">Camera turning on the spot</option>
-      <option value="scans">Camera sliding over a flat scene</option>
-    </select>
-    <span class="small muted"><span data-stitch-count>0</span> ticked on this page. Other settings come from the panorama defaults; adjust them afterwards with "Run again with changes".</span>
-  </form>
-  {% endif %}
-  <div class="row small" style="margin-top:.75rem">
-    {% if page.has_previous %}<a href="?{% if cls %}class={{ cls|urlencode }}&{% endif %}{% if not show_annotated %}view=clean&{% endif %}page={{ page.previous_page_number }}">← Previous</a>{% endif %}
-    <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
-    {% if page.has_next %}<a href="?{% if cls %}class={{ cls|urlencode }}&{% endif %}{% if not show_annotated %}view=clean&{% endif %}page={{ page.next_page_number }}">Next →</a>{% endif %}
-  </div>
-</div>
-{% else %}
-<div class="panel muted">No keyframes were saved. Try a lower confidence, a lower "smallest movement", a larger watch zone, or turning motion gating off.</div>
-{% endif %}
-
-{% if groups or singles %}
-<div class="panel">
-  <h2 style="margin-top:0">Look-alike groups</h2>
-  <p class="small muted">Cut-outs of the same class that look alike (similarity ≥ {{ job.params.similarity_threshold }}). Groups are a lead, not proof: check them by eye. The same person can still end up in two groups (different pose or distance); lower the threshold to merge more. Click a cut-out to find similar objects across the whole project.</p>
-  {% if not groups %}<p class="muted">No two cut-outs were similar enough to group. Try a lower threshold.</p>{% endif %}
-  {% for item in groups %}
-  <div class="group-row" id="group-{{ item.g.number }}">
-    <div class="group-head"><strong>Group {{ item.g.number }}</strong> <span class="muted">· {{ item.g.class_name }} · {{ item.g.size }} cut-out{{ item.g.size|pluralize }}</span>
-      {% include "projects/_tags.html" with kind="group" obj=item.g project=job.project %}</div>
-    <div class="crop-strip">
-      {% for c in item.crops %}
-      <a href="{% url 'jobs:crop-similar' c.pk %}" title="{{ c.class_name }} {{ c.conf|floatformat:2 }} at {{ c.keyframe.t_s|floatformat:1 }} s (keyframe #{{ c.keyframe.number }}). Click to find similar."><img src="{% url 'jobs:file' job.pk c.image %}" loading="lazy" alt="{{ c.class_name }}"></a>
-      {% endfor %}
-      {% if item.g.size > 24 %}<span class="small muted">+{{ item.g.size|add:"-24" }} more in the ZIP</span>{% endif %}
-    </div>
-  </div>
-  {% endfor %}
-  {% if singles %}
-  <div class="group-row">
-    <div class="group-head"><strong>Seen once</strong> <span class="muted">· {{ singles|length }} cut-out{{ singles|pluralize }} with no look-alike</span></div>
-    <div class="crop-strip">
-      {% for c in singles %}
-      <a href="{% url 'jobs:crop-similar' c.pk %}" title="{{ c.class_name }} {{ c.conf|floatformat:2 }} at {{ c.keyframe.t_s|floatformat:1 }} s. Click to find similar."><img src="{% url 'jobs:file' job.pk c.image %}" loading="lazy" alt="{{ c.class_name }}"></a>
-      {% endfor %}
-    </div>
-  </div>
-  {% endif %}
-</div>
-{% elif loose_crops %}
-<div class="panel">
-  <h2 style="margin-top:0">Cut-outs</h2>
-  {% regroup loose_crops by class_name as by_class %}
-  {% for g in by_class %}
-  <div class="group-row">
-    <div class="group-head"><strong>{{ g.grouper }}</strong> <span class="muted">· {{ g.list|length }}</span></div>
-    <div class="crop-strip">
-      {% for c in g.list %}<a href="{% url 'jobs:file' job.pk c.image %}" target="_blank" rel="noopener" title="{{ c.conf|floatformat:2 }} at {{ c.keyframe.t_s|floatformat:1 }} s"><img src="{% url 'jobs:file' job.pk c.image %}" loading="lazy" alt="{{ c.class_name }}"></a>{% endfor %}
-    </div>
-  </div>
-  {% endfor %}
-</div>
-{% endif %}
+{% include "jobs/_keyframes_section.html" %}
 {% endif %}
 
 {% include "jobs/_run_meta.html" %}
@@ -154,18 +61,4 @@
 </form>
 {% endif %}
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/job.js' %}"></script>
-<script>
-(function () {
-  var btn = document.querySelector("[data-stitch-btn]");
-  if (!btn) return;
-  var count = document.querySelector("[data-stitch-count]");
-  function update() {
-    var n = document.querySelectorAll("[data-kf-pick]:checked").length;
-    count.textContent = n;
-    btn.disabled = n < 2;
-  }
-  document.querySelectorAll("[data-kf-pick]").forEach(function (c) { c.addEventListener("change", update); });
-  update();
-})();
-</script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/job.js' %}"></script>{% endblock %}

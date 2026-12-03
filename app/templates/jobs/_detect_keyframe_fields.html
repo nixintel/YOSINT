@@ -1,0 +1,73 @@
+{# Keyframes picked during a video detection run. Context: kfd (DetectKeyframes), with_keyframes, asset #}
+<div class="kf-combined">
+  <label class="kf-toggle"><input type="checkbox" name="with_keyframes" data-kf-toggle {% if with_keyframes %}checked{% endif %}>
+    <strong>Also save keyframes</strong> <span class="muted">· still frames when objects appear, with cut-outs, in the same pass</span></label>
+  <p class="hint">Costs almost nothing extra: the video is read and analysed once for both. A keyframe is saved whenever an object comes into view (or comes back after the cooldown){% if asset %}; with tracking on, that is per object, so a second person walking in gets their own keyframe{% endif %}. For long, quiet footage where speed matters most, use <a href="?tab=keyframes">Fast keyframes</a> instead.</p>
+  <div data-kf-options {% if not with_keyframes %}hidden{% endif %}>
+    <h3 class="sub">Watch zone</h3>
+    {% include "jobs/_watch_zone.html" with z=kfd idp="d" zone_hint="Only objects whose centre is inside this area make keyframes. Detection and the timeline still cover the whole frame." %}
+    <h3 class="sub">When to save a keyframe</h3>
+    <div class="fieldset">
+      <div>
+        <label for="d-kfconf">Objects at least this confident</label>
+        <div class="range-input" data-decimals="2">
+          <input type="range" min="0" max="1" step="0.01" value="{{ kfd.min_conf }}" aria-label="Keyframe confidence slider">
+          <input id="d-kfconf" type="number" name="kf_min_conf" min="0" max="1" step="0.01" value="{{ kfd.min_conf }}">
+        </div>
+        <p class="hint">Usually higher than the detection threshold, so weak detections still reach the timeline but don't fill the keyframes with false alarms.</p>
+      </div>
+      <div>
+        <label for="d-cool">Cooldown (s)</label>
+        <div class="range-input" data-decimals="1">
+          <input type="range" min="0" max="60" step="0.5" value="{{ kfd.cooldown_s }}" aria-label="Cooldown slider">
+          <input id="d-cool" type="number" name="cooldown_s" min="0" max="3600" step="0.5" value="{{ kfd.cooldown_s }}">
+        </div>
+        <p class="hint">How long an object (or a class, with tracking off) must be out of view before it triggers another keyframe.</p>
+      </div>
+      <div>
+        <label for="d-dedupe">Skip near-identical frames</label>
+        <div class="range-input" data-decimals="0">
+          <input type="range" min="0" max="20" step="1" value="{{ kfd.dedupe_hamming }}" aria-label="Duplicate threshold slider">
+          <input id="d-dedupe" type="number" name="dedupe_hamming" min="0" max="32" step="1" value="{{ kfd.dedupe_hamming }}">
+        </div>
+        <p class="hint">0 = off. Higher skips more frames that look almost the same as the last keyframe.</p>
+      </div>
+      <div>
+        <label for="d-max">Stop after this many keyframes</label>
+        <input id="d-max" type="number" name="max_keyframes" min="1" max="5000" step="1" value="{{ kfd.max_keyframes }}">
+        <p class="hint">Detection carries on to the end either way.</p>
+      </div>
+    </div>
+    <h3 class="sub">Output</h3>
+    <div class="fieldset">
+      <div>
+        <label><input type="checkbox" name="save_annotated" {% if kfd.save_annotated %}checked{% endif %}> Also save a copy with boxes drawn</label>
+        <label><input type="checkbox" name="save_crops" {% if kfd.save_crops %}checked{% endif %}> Save a cut-out of every object in a keyframe</label>
+        <label for="d-pad">Padding around cut-outs</label>
+        <div class="range-input" data-decimals="2">
+          <input type="range" min="0" max="0.5" step="0.01" value="{{ kfd.crop_padding }}" aria-label="Crop padding slider">
+          <input id="d-pad" type="number" name="crop_padding" min="0" max="1" step="0.01" value="{{ kfd.crop_padding }}">
+        </div>
+      </div>
+      <div>
+        <label><input type="checkbox" name="group_similar" {% if kfd.group_similar %}checked{% endif %}> Group objects that look alike</label>
+        <label for="d-sim">Similarity threshold</label>
+        <div class="range-input" data-decimals="2">
+          <input type="range" min="0" max="1" step="0.01" value="{{ kfd.similarity_threshold }}" aria-label="Similarity threshold slider">
+          <input id="d-sim" type="number" name="similarity_threshold" min="0" max="1" step="0.01" value="{{ kfd.similarity_threshold }}">
+        </div>
+        <p class="hint">E.g. "these 9 cut-outs show the same white van". Higher = stricter. Turning this on also saves cut-outs.</p>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var t = document.currentScript.previousElementSibling.querySelector("[data-kf-toggle]");
+  var box = t.closest(".kf-combined").querySelector("[data-kf-options]");
+  t.addEventListener("change", function () {
+    box.hidden = !t.checked;
+    window.dispatchEvent(new Event("resize"));  // the watch-zone canvas sizes itself to the visible video
+  });
+})();
+</script>

@@ -1,27 +1,6 @@
 {# Keyframe extraction fields. Context: kf (KeyframeParams), detect_models, kf_model_id, imgsz_range; optional asset (draws the zone on the video) #}
 <h3 class="sub">Watch zone</h3>
-{% if asset %}
-<div class="wz" data-wz data-width="{{ asset.width }}" data-height="{{ asset.height }}">
-  <div class="wz-stage">
-    <video src="{% url 'assets:file' asset.pk %}" muted playsinline preload="auto"></video>
-    <canvas aria-label="Watch zone: drag to draw a box"></canvas>
-  </div>
-  <div class="row wz-controls">
-    <button type="button" class="small" data-wz-play>Play</button>
-    <input type="range" min="0" max="1" step="0.04" value="0" data-wz-scrub aria-label="Scrub through the video">
-    <span class="small muted mono" data-wz-time>0:00.0</span>
-    <button type="button" class="small" data-wz-reset>Whole frame</button>
-  </div>
-  <p class="hint">Scrub to a frame that shows the scene, then <strong>drag on the picture</strong> to draw the area to watch. Drag inside the box to move it, or drag its corners to resize. Only this area is checked for motion and objects; small objects inside it are seen in more detail.</p>
-</div>
-{% endif %}
-<div class="fieldset zone-inputs">
-  <div><label for="k-zl">Left</label><input id="k-zl" type="number" name="zone_left" min="0" max="1" step="0.001" value="{{ kf.zone_left|floatformat:3 }}"></div>
-  <div><label for="k-zt">Top</label><input id="k-zt" type="number" name="zone_top" min="0" max="1" step="0.001" value="{{ kf.zone_top|floatformat:3 }}"></div>
-  <div><label for="k-zr">Right</label><input id="k-zr" type="number" name="zone_right" min="0" max="1" step="0.001" value="{{ kf.zone_right|floatformat:3 }}"></div>
-  <div><label for="k-zb">Bottom</label><input id="k-zb" type="number" name="zone_bottom" min="0" max="1" step="0.001" value="{{ kf.zone_bottom|floatformat:3 }}"></div>
-</div>
-<p class="hint">Fractions of the frame: 0 = left/top edge, 1 = right/bottom edge. {% if asset %}<span data-wz-px></span>{% endif %}</p>
+{% include "jobs/_watch_zone.html" with z=kf idp="k" %}
 
 <h3 class="sub">Detection</h3>
 <div class="fieldset">

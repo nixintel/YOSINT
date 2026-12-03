@@ -75,6 +75,82 @@ def hamming(a: int, b: int) -> int:
     return bin(a ^ b).count("1")
 
 
+class KeyframeSelector:
+    """Decides which frames become keyframes, given the detections in each checked frame.
+
+    Used two ways:
+      * fast keyframes (extract_keyframes below): YOLO runs only on the watch zone and only when something moved;
+      * combined video analysis (detect.detect_video): the detection pass already finds and tracks every object,
+        and hands each analysed frame here, so the video is decoded and analysed once.
+
+    A keyframe is saved when an object is "due". With tracking the key is the track ID, so a second person walking
+    in triggers a new keyframe even while the first is still in view; without tracking it is the class name.
+      * rearm_when_away=False (fast keyframes): due when no keyframe for it in the last cooldown_s, so a parked
+        car is re-captured every cooldown_s.
+      * rearm_when_away=True (combined run): due when first seen, or seen again after being out of view for at
+        least cooldown_s, so someone standing still in shot gives one keyframe, not one every few seconds.
+    Near-identical frames (perceptual hash within dedupe_hamming of the last keyframe) are skipped.
+    """
+
+    def __init__(self, params: KeyframeParams, size: tuple[int, int], out_dir: Path, need_crops: bool = False,
+                 min_conf: float = 0.0, rearm_when_away: bool = False):
+        self.p = params
+        self.size = size
+        self.zone_px = zone_pixels(params.zone, *size)
+        self.min_conf = min_conf
+        self.rearm_when_away = rearm_when_away
+        self.crops = params.save_crops or need_crops
+        self.kf_dir, self.crop_dir = out_dir / "keyframes", out_dir / "crops"
+        self.kf_dir.mkdir(parents=True, exist_ok=True)
+        if self.crops:
+            self.crop_dir.mkdir(parents=True, exist_ok=True)
+        self.result = KeyframeResult()
+        self.last_seen: dict = {}
+        self.last_hash: int | None = None
+        self.full = False
+
+    @staticmethod
+    def _key(d: dict):
+        return ("track", d["track_id"]) if d.get("track_id") is not None else ("class", d["class_name"])
+
+    def _in_zone(self, d: dict) -> bool:
+        zx1, zy1, zx2, zy2 = self.zone_px
+        cx, cy = (d["bbox"][0] + d["bbox"][2]) / 2, (d["bbox"][1] + d["bbox"][3]) / 2
+        return zx1 <= cx < zx2 and zy1 <= cy < zy2
+
+    def feed(self, frame, idx: int, t: float, dets: list[dict], motion_area: int = 0) -> bool:
+        """Consider one analysed frame. Returns True once max_keyframes is reached (stop feeding)."""
+        if self.full:
+            return True
+        h, w = frame.shape[:2]
+        if self.size != (w, h):  # trust the decoded frame over container metadata (e.g. rotated phone video)
+            self.size = (w, h)
+            self.zone_px = zone_pixels(self.p.zone, w, h)
+        dets = [d for d in dets if d["conf"] >= self.min_conf and self._in_zone(d)]
+        if not dets:
+            return False
+        self.result.frames_detected += 1
+        due = [d for d in dets if t - self.last_seen.get(self._key(d), -1e9) >= self.p.cooldown_s]
+        if self.rearm_when_away or due:  # restart the cooldown of everything in view
+            for d in dets:
+                self.last_seen[self._key(d)] = t
+        if not due:
+            return False
+        hsh = dhash(frame)
+        if (self.p.dedupe_hamming > 0 and self.last_hash is not None
+                and hamming(hsh, self.last_hash) <= self.p.dedupe_hamming):
+            return False
+        self.last_hash = hsh
+        kfs = self.result.keyframes
+        kf = _save(frame, dets, len(kfs) + 1, idx, t, motion_area, self.zone_px, self.size, self.p,
+                   self.kf_dir, self.crop_dir, self.crops)
+        kf["new"] = sorted({d["class_name"] for d in due})
+        kfs.append(kf)
+        if len(kfs) >= self.p.max_keyframes:
+            self.result.stopped_at_max = self.full = True
+        return self.full
+
+
 def extract_keyframes(path: Path, weights: str, params: KeyframeParams, device: str, out_dir: Path,
                       need_crops: bool = False,
                       progress: Callable[[float, str], None] | None = None,
@@ -98,14 +174,9 @@ def extract_keyframes(path: Path, weights: str, params: KeyframeParams, device: 
     kw = dict(conf=params.conf, imgsz=params.imgsz, classes=params.classes or None, device=device,
               verbose=False, **precision_kwargs(device))
 
-    kf_dir, crop_dir = out_dir / "keyframes", out_dir / "crops"
-    kf_dir.mkdir(parents=True, exist_ok=True)
-    if params.save_crops or need_crops:
-        crop_dir.mkdir(parents=True, exist_ok=True)
-
-    res = KeyframeResult(frames_total=total)
-    last_saved: dict[str, float] = {}
-    last_hash: int | None = None
+    sel = KeyframeSelector(params, (w, h), out_dir, need_crops)
+    res = sel.result
+    res.frames_total = total
     idx = 0
     last_report = 0.0
     try:
@@ -126,24 +197,8 @@ def extract_keyframes(path: Path, weights: str, params: KeyframeParams, device: 
                 if motion is not None:
                     res.frames_with_motion += 1
                 r = model.predict(roi, **kw)[0]
-                dets = _to_frame(r, names, zx1, zy1)
-                if dets:
-                    res.frames_detected += 1
-                    due = [d for d in dets if t - last_saved.get(d["class_name"], -1e9) >= params.cooldown_s]
-                    if due:
-                        hsh = dhash(frame)
-                        dup = (params.dedupe_hamming > 0 and last_hash is not None
-                               and hamming(hsh, last_hash) <= params.dedupe_hamming)
-                        for d in dets:  # every class in view restarts its cooldown
-                            last_saved[d["class_name"]] = t
-                        if not dup:
-                            last_hash = hsh
-                            res.keyframes.append(_save(frame, dets, len(res.keyframes) + 1, idx, t, area,
-                                                       (zx1, zy1, zx2, zy2), (w, h), params, kf_dir, crop_dir,
-                                                       params.save_crops or need_crops))
-                            if len(res.keyframes) >= params.max_keyframes:
-                                res.stopped_at_max = True
-                                break
+                if sel.feed(frame, idx, t, _to_frame(r, names, zx1, zy1), area):
+                    break  # reached max_keyframes
             idx += 1
             now = time.perf_counter()
             if now - last_report > 1.0:

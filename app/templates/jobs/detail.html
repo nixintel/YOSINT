@@ -5,7 +5,7 @@
 <p class="small"><a href="{% url 'projects:detail' job.project_id %}">{{ job.project.name }}</a> /
   {% if job.asset %}<a href="{% url 'assets:detail' job.asset_id %}">{{ job.asset.original_name }}</a>{% endif %}</p>
 <div class="row">
-  <h1>{{ job.get_type_display }}</h1>
+  <h1>{{ job.get_type_display }}{% if job.params.keyframes %} + keyframes{% endif %}</h1>
   <span class="badge st-{{ job.status }}">{{ job.get_status_display }}</span>
   {% if job.device %}<span class="badge {% if job.device != 'cpu' %}gpu{% endif %}">{{ job.device }}</span>{% endif %}
   <span class="spacer"></span>
@@ -15,6 +15,7 @@
   {% if job.status == 'done' %}
     <a class="btn" href="{% url 'jobs:export' job.pk 'csv' %}">Detections CSV</a>
     <a class="btn" href="{% url 'jobs:export' job.pk 'json' %}">JSON (with settings)</a>
+    {% if job.result.n_keyframes %}<a class="btn" href="{% url 'jobs:keyframes-zip' job.pk %}" title="Keyframes, cut-outs and a manifest">Keyframes (ZIP)</a>{% endif %}
   {% endif %}
 </div>
 
@@ -72,6 +73,9 @@
         <dt>Frames analysed</dt><dd>{{ job.result.frames_processed|intcomma }} of {{ job.result.frames_total|intcomma }}</dd>
         <dt>Speed</dt><dd>{{ job.result.fps_processed }} frames/s</dd>
         {% endif %}
+        {% if job.params.keyframes %}{% with k=job.params.keyframes %}
+        <dt>Keyframes</dt><dd>{{ job.result.n_keyframes|default:0 }} saved{% if job.result.kf_stopped_at_max %} (limit reached){% endif %} · objects ≥ {{ k.min_conf }} · {{ k.cooldown_s }} s cooldown per {% if job.params.track %}object{% else %}class{% endif %}{% if k.zone_left or k.zone_top or k.zone_right != 1 or k.zone_bottom != 1 %} · watch zone{% endif %}</dd>
+        {% endwith %}{% endif %}
         <dt>Device</dt><dd>{{ job.device }}</dd>
         <dt>Took</dt><dd>{{ job.duration_s|floatformat:1 }} s</dd>
       </dl>
@@ -84,7 +88,7 @@
     <div class="row">
       <h2 style="margin:0" id="timeline-heading">Timeline</h2>
       <span class="small muted">{{ timeline.n_objects }} object{{ timeline.n_objects|pluralize }}{% if not timeline.tracked %} (tracking was off, so one row per class){% endif %}</span>
-      {% if kf_job %}<span class="small muted">· <span aria-hidden="true">◆</span> {{ kf_job.result.n_keyframes }} keyframes from <a href="{% url 'jobs:detail' kf_job.pk %}">the keyframes run of {{ kf_job.created_at|date:"j M H:i" }}</a></span>
+      {% if kf_job %}<span class="small muted">· <span aria-hidden="true">◆</span> {{ kf_job.result.n_keyframes }} keyframes {% if kf_job.pk == job.pk %}<a href="#keyframes">from this run</a>{% else %}from <a href="{% url 'jobs:detail' kf_job.pk %}">the keyframes run of {{ kf_job.created_at|date:"j M H:i" }}</a>{% endif %}</span>
       {% else %}<span class="small muted">· run <a href="{% url 'assets:detail' job.asset_id %}?tab=keyframes">keyframe extraction</a> on this video to pin its keyframes here</span>{% endif %}
       <span class="spacer"></span>
       <a class="btn small" href="{% url 'jobs:timeline-export' job.pk 'csv' %}">Timeline CSV</a>
@@ -114,6 +118,10 @@
     {% endif %}
   </div>
   {{ timeline_data|json_script:"timeline-data" }}
+  {% endif %}
+  {% if job.params.keyframes %}
+  {% if job.result.keyframes_error %}<div class="panel"><span class="badge warn">Keyframes</span> Detection finished, but the keyframes could not be saved: {{ job.result.keyframes_error }}</div>{% endif %}
+  {% include "jobs/_keyframes_section.html" %}
   {% endif %}
 
   <div class="panel">

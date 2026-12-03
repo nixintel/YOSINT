@@ -176,7 +176,7 @@ class KeyframeResultsTests(TestCase):
         r = self.client.get(reverse("jobs:detail", args=[self.job.pk]))
         self.assertContains(r, "Look-alike groups")
         self.assertContains(r, "kf0001_annotated.jpg")
-        r = self.client.get(reverse("jobs:detail", args=[self.job.pk]) + "?view=clean&class=car")
+        r = self.client.get(reverse("jobs:detail", args=[self.job.pk]) + "?kf_view=clean&kf_class=car")
         self.assertContains(r, "keyframes/kf0002.jpg")
 
     def test_files_served_and_paths_locked_down(self):
