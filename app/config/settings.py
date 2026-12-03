@@ -36,6 +36,8 @@ INSTALLED_APPS = [
     "sitesettings",
     "projects",
     "assets",
+    "mlmodels",
+    "jobs",
 ]
 
 MIDDLEWARE = [

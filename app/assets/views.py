@@ -52,7 +52,31 @@ def asset_detail(request, pk):
             return redirect("assets:detail", pk=asset.pk)
     else:
         form = AssetNotesForm(initial={"notes": asset.notes})
-    return render(request, "assets/detail.html", {"asset": asset, "form": form, "can_edit": can_edit})
+    return render(request, "assets/detail.html", {
+        "asset": asset, "form": form, "can_edit": can_edit, **analysis_context(request.user, asset),
+    })
+
+
+def analysis_context(user, asset) -> dict:
+    from core.tasks import load_workers
+    from jobs.schemas import IMGSZ_MAX, IMGSZ_MIN, IMGSZ_STEP, detect_defaults
+    from jobs.services import detect_models_for, eta_seconds
+    from mlmodels.models import MLModel
+
+    models = list(detect_models_for(user))
+    defaults = detect_defaults()
+    default_model = next((m for m in models if m.pk == defaults.model_id), None) or MLModel.default_for("detect")
+    bench = max((w.get("benchmark_fps_640") or 0 for w in load_workers().values()), default=0) or None
+    return {
+        "detect_models": models,
+        "default_model_id": str(default_model.pk) if default_model else "",
+        "model_classes": {str(m.pk): m.class_choices() for m in models},
+        "defaults": defaults,
+        "imgsz_range": (IMGSZ_MIN, IMGSZ_MAX, IMGSZ_STEP),
+        "bench_fps": bench,
+        "eta": eta_seconds(asset, defaults, bench),
+        "jobs": asset.jobs.select_related("model", "created_by")[:20],
+    }
 
 
 @login_required

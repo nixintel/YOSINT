@@ -14,5 +14,7 @@ app.autodiscover_tasks()
 def _report_on_start(sender=None, **kwargs):
     # Publish device info + a quick benchmark as soon as a worker comes up.
     from core.tasks import worker_info
+    from mlmodels.tasks import register_bundled
 
+    register_bundled.delay()
     worker_info.delay(benchmark=True)

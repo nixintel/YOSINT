@@ -70,3 +70,15 @@ dl.kv dt { color: var(--muted); }
 dl.kv dd { margin: 0; }
 details summary { cursor: pointer; color: var(--muted); }
 pre { background: var(--bg); padding: .75rem; border-radius: 6px; overflow: auto; font-size: .8rem; }
+.range-input { display: flex; gap: .75rem; align-items: center; }
+.range-input input[type=range] { flex: 1; accent-color: var(--accent); }
+.range-input input[type=number] { width: 6.5rem; }
+.fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: .25rem 1.5rem; }
+.fieldset .hint { color: var(--muted); font-size: .8rem; margin: .2rem 0 0; }
+select[multiple] { min-height: 8rem; }
+.progress { height: 10px; background: var(--panel-2); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+.progress > div { height: 100%; background: var(--accent); width: 0; transition: width .4s; }
+.badge.st-done { color: var(--ok); border-color: var(--ok); }
+.badge.st-failed { color: var(--err); border-color: var(--err); }
+.badge.st-running, .badge.st-queued, .badge.st-cancelling { color: var(--warn); border-color: var(--warn); }
+.warn-box { border-left: 4px solid var(--warn); background: var(--panel-2); padding: .6rem 1rem; border-radius: 6px; font-size: .9rem; }

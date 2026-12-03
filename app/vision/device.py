@@ -42,6 +42,11 @@ def use_half(device: str) -> bool:
     return device.startswith("cuda")
 
 
+def precision_kwargs(device: str) -> dict:
+    """Ultralytics >= 8.4 replaced `half=True` with `quantize=16`. CPU stays FP32 (no argument)."""
+    return {"quantize": 16} if use_half(device) else {}
+
+
 def device_report() -> dict:
     import cv2
     import torch
@@ -75,7 +80,7 @@ def benchmark_fps(weights: str, device: str, imgsz: int = 640, runs: int = 20) -
 
     model = YOLO(weights)
     frame = (np.random.default_rng(0).random((imgsz, imgsz, 3)) * 255).astype("uint8")
-    kw = dict(imgsz=imgsz, device=device, half=use_half(device), verbose=False)
+    kw = dict(imgsz=imgsz, device=device, verbose=False, **precision_kwargs(device))
     for _ in range(3):
         model.predict(frame, **kw)
     t0 = time.perf_counter()

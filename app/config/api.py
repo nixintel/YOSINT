@@ -4,6 +4,7 @@ from ninja.security import django_auth
 
 from assets.api import router as assets_router
 from core.api import router as core_router
+from jobs.api import router as jobs_router
 from projects.api import router as projects_router
 
 api = NinjaAPI(
@@ -15,6 +16,7 @@ api = NinjaAPI(
 api.add_router("/system", core_router, tags=["system"])
 api.add_router("/projects", projects_router, tags=["projects"])
 api.add_router("/", assets_router, tags=["assets"])
+api.add_router("/", jobs_router, tags=["jobs"])
 
 
 @api.exception_handler(PermissionDenied)

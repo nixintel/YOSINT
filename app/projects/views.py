@@ -61,6 +61,7 @@ def project_detail(request, pk):
             "site": site,
             "member_form": AddMemberForm(),
             "members": project.members.select_related("user"),
+            "jobs": project.jobs.select_related("asset")[:10],
         },
     )
 

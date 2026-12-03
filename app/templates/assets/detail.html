@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load humanize %}
+{% load static humanize %}
 {% block title %}{{ asset.original_name }}{% endblock %}
 {% block content %}
 <p class="small"><a href="{% url 'projects:detail' asset.project_id %}">← {{ asset.project.name }}</a></p>
@@ -17,6 +17,55 @@
     <img src="{% url 'assets:file' asset.pk %}" alt="">
   {% endif %}
 </div>
+
+{% if can_edit %}
+<div class="panel">
+  <h2 style="margin-top:0">Analyse: object detection</h2>
+  {% if detect_models %}
+  <form id="analyse-form" method="post" action="{% url 'jobs:detect-create' asset.pk %}"
+        data-bench="{{ bench_fps|default_if_none:'' }}" data-frames="{% if asset.kind == 'video' %}{{ asset.frame_count|default:1 }}{% else %}1{% endif %}">
+    {% csrf_token %}
+    {% include "jobs/_detect_fields.html" with show_video=asset.is_video %}
+    <div class="fieldset">
+      <div>
+        <label for="f-classes">Only these classes <a href="#" id="classes-clear" class="small">(clear = all)</a></label>
+        <select id="f-classes" name="classes" multiple></select>
+        <p class="hint">Ctrl/Cmd-click to choose several. Leave empty to detect everything the model knows.</p>
+      </div>
+    </div>
+    <div class="row" style="margin-top:1rem">
+      <button class="primary" type="submit">Run detection</button>
+      <span class="small muted">Estimated time: <span id="eta">…</span></span>
+    </div>
+  </form>
+  {{ model_classes|json_script:"model-classes" }}
+  {% else %}
+  <p class="muted">No detection models are ready yet. The worker registers the built-in models when it starts; check <a href="{% url 'status' %}">System status</a>.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="panel">
+  <h2 style="margin-top:0">Analysis runs</h2>
+  {% if jobs %}
+  <table>
+    <thead><tr><th>Started</th><th>Model</th><th>Settings</th><th>Status</th><th>Found</th><th></th></tr></thead>
+    <tbody>
+    {% for j in jobs %}
+      <tr>
+        <td class="small">{{ j.created_at|naturaltime }}<div class="muted">{{ j.created_by.username }}</div></td>
+        <td class="small">{{ j.model_snapshot.name|default:"?" }}</td>
+        <td class="small muted">conf {{ j.params.conf }} · {{ j.params.imgsz }} px{% if asset.is_video %} · every {{ j.params.vid_stride }}{% if j.params.track %} · tracked{% endif %}{% endif %}</td>
+        <td><span class="badge st-{{ j.status }}">{{ j.get_status_display }}</span>{% if j.is_active %} <span class="small muted">{% widthratio j.progress 1 100 %}%</span>{% endif %}</td>
+        <td class="small">{% if j.status == 'done' %}{{ j.result.total_detections }} detections{% endif %}</td>
+        <td><a href="{% url 'jobs:detail' j.pk %}">Open</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted small">No runs yet.</p>{% endif %}
+</div>
+
 <div class="row" style="align-items:flex-start">
   <div class="panel" style="flex:1;min-width:300px">
     <h2 style="margin-top:0">Details</h2>
@@ -41,8 +90,12 @@
     <h2 style="margin-top:0">Notes</h2>
     {% if can_edit %}
     <form method="post" class="form-grid">{% csrf_token %}{{ form.notes }}<p><button type="submit">Save notes</button></p></form>
-    <form method="post" action="{% url 'assets:delete' asset.pk %}" onsubmit="return confirm('Delete this file?');">{% csrf_token %}<button class="danger small">Delete file</button></form>
+    <form method="post" action="{% url 'assets:delete' asset.pk %}" onsubmit="return confirm('Delete this file and all its analysis runs?');">{% csrf_token %}<button class="danger small">Delete file</button></form>
     {% else %}<p>{{ asset.notes|default:"—"|linebreaksbr }}</p>{% endif %}
   </div>
 </div>
+{% endblock %}
+{% block scripts %}
+<script src="{% static 'js/range-input.js' %}"></script>
+<script src="{% static 'js/analyse.js' %}"></script>
 {% endblock %}

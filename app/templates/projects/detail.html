@@ -55,6 +55,19 @@
 <div class="panel muted">No files yet.</div>
 {% endif %}
 
+{% if jobs %}
+<h2>Recent analysis runs</h2>
+<div class="panel">
+<table class="small"><tbody>
+{% for j in jobs %}
+  <tr><td><a href="{% url 'jobs:detail' j.pk %}">{{ j.get_type_display }}</a></td><td>{{ j.asset.original_name }}</td>
+  <td><span class="badge st-{{ j.status }}">{{ j.get_status_display }}</span></td>
+  <td>{% if j.status == 'done' %}{{ j.result.total_detections }} detections{% endif %}</td><td class="muted">{{ j.created_at|naturaltime }}</td></tr>
+{% endfor %}
+</tbody></table>
+</div>
+{% endif %}
+
 {% if is_owner %}
 <h2>Members</h2>
 <div class="panel">

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}Models{% endblock %}
+{% block content %}
+<h1>Models</h1>
+<div class="panel">
+  <table>
+    <thead><tr><th>Name</th><th>Task</th><th>Classes</th><th>Status</th><th>Available to</th><th></th></tr></thead>
+    <tbody>
+    {% for m in models %}
+      <tr>
+        <td>{{ m.name }}<div class="small muted">{{ m.original_name }}{% if m.is_bundled %} · built in{% endif %}</div>
+          {% if m.description %}<div class="small">{{ m.description }}</div>{% endif %}</td>
+        <td>{{ m.get_task_display|default:"—" }}</td>
+        <td class="small">{% if m.class_names %}<details><summary>{{ m.class_names|length }} classes</summary>{% for k, v in m.class_names.items %}{{ v }}{% if not forloop.last %}, {% endif %}{% endfor %}</details>{% else %}—{% endif %}</td>
+        <td><span class="badge {% if m.status == 'ready' %}ok{% elif m.status == 'failed' %}err{% else %}warn{% endif %}">{{ m.get_status_display }}</span>
+          {% if m.error %}<div class="small" style="color:var(--err)">{{ m.error|truncatechars:200 }}</div>{% endif %}</td>
+        <td class="small">{% if m.scope == 'global' %}Everyone{% else %}{{ m.owner.username }} only{% endif %}</td>
+        <td>{% if not m.is_bundled and user.is_staff or not m.is_bundled and m.owner_id == user.id %}
+          <form method="post" action="{% url 'mlmodels:delete' m.pk %}" onsubmit="return confirm('Delete this model?');">{% csrf_token %}<button class="small danger">Delete</button></form>{% endif %}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="6" class="muted">No models yet. The built-in models appear when the worker starts.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if can_upload %}
+<h2>Upload a model</h2>
+<div class="panel" style="max-width:760px">
+  <p class="warn-box">Only upload <code>.pt</code> files from sources you trust. PyTorch weights are Python pickles, so loading a malicious file can run code on the server. YOSINT records each file's SHA-256 hash.</p>
+  <form method="post" enctype="multipart/form-data" class="form-grid">{% csrf_token %}
+    {% if user.is_staff %}{{ form.as_p }}{% else %}{{ form.file.label_tag }}{{ form.file }}{{ form.name.label_tag }}{{ form.name }}{{ form.description.label_tag }}{{ form.description }}{% endif %}
+    <p><button class="primary" type="submit">Upload</button></p>
+  </form>
+  <p class="small muted">After upload, the worker loads the file to read its task (detect, OBB, …) and class names. Detection models trained with Ultralytics YOLO (v5u/v8/11/26) work.</p>
+</div>
+{% else %}
+<p class="small muted">Model uploads are limited to administrators on this server.</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}{% if pending %}<script>setTimeout(function () { location.reload(); }, 3000);</script>{% endif %}{% endblock %}

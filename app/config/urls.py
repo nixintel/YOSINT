@@ -9,6 +9,8 @@ urlpatterns = [
     path("accounts/", include("accounts.urls")),
     path("settings/", include("sitesettings.urls")),
     path("assets/", include("assets.urls")),
+    path("jobs/", include("jobs.urls")),
+    path("models/", include("mlmodels.urls")),
     path("projects/", include("projects.urls")),
     path("", include("core.urls")),
 ]

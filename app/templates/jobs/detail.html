@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% load static humanize %}
+{% block title %}Detection · {{ job.asset.original_name }}{% endblock %}
+{% block content %}
+<p class="small"><a href="{% url 'projects:detail' job.project_id %}">{{ job.project.name }}</a> /
+  {% if job.asset %}<a href="{% url 'assets:detail' job.asset_id %}">{{ job.asset.original_name }}</a>{% endif %}</p>
+<div class="row">
+  <h1>{{ job.get_type_display }}</h1>
+  <span class="badge st-{{ job.status }}">{{ job.get_status_display }}</span>
+  {% if job.device %}<span class="badge {% if job.device != 'cpu' %}gpu{% endif %}">{{ job.device }}</span>{% endif %}
+  <span class="spacer"></span>
+  {% if can_edit and job.is_active %}
+    <form method="post" action="{% url 'jobs:cancel' job.pk %}">{% csrf_token %}<button class="danger">Cancel</button></form>
+  {% endif %}
+  {% if job.status == 'done' %}
+    <a class="btn" href="{% url 'jobs:export' job.pk 'csv' %}">Detections CSV</a>
+    <a class="btn" href="{% url 'jobs:export' job.pk 'json' %}">JSON (with settings)</a>
+  {% endif %}
+</div>
+
+{% if job.is_active %}
+<div class="panel" id="job-live" data-url="/api/jobs/{{ job.pk }}">
+  <div class="row"><span data-msg>{{ job.message|default:job.get_status_display }}</span><span class="spacer"></span><span data-pct>{% widthratio job.progress 1 100 %}%</span></div>
+  <div class="progress" style="margin-top:.5rem"><div style="width:{% widthratio job.progress 1 100 %}%"></div></div>
+  {% if job.status == 'queued' %}<p class="small muted">Waiting for a free worker. Jobs run one at a time per worker.</p>{% endif %}
+</div>
+{% elif job.status == 'failed' %}
+<div class="panel"><p class="badge err">Failed</p><pre>{{ job.error }}</pre></div>
+{% endif %}
+
+{% if job.status == 'done' %}
+  {% if job.result.outputs.annotated %}
+  <div class="media-view panel">
+    {% if job.asset.is_video %}
+      <video id="result-video" src="{% url 'jobs:output' job.pk 'annotated' %}" controls preload="metadata"></video>
+    {% else %}
+      <img src="{% url 'jobs:output' job.pk 'annotated' %}" alt="Annotated result">
+    {% endif %}
+  </div>
+  <p class="small"><a href="{% url 'jobs:output' job.pk 'annotated' %}?download=1">Download annotated {% if job.asset.is_video %}video{% else %}image{% endif %}</a></p>
+  {% endif %}
+
+  <div class="row" style="align-items:flex-start">
+    <div class="panel" style="flex:2;min-width:320px">
+      <h2 style="margin-top:0">Found</h2>
+      {% if job.result.classes %}
+      <table>
+        <thead><tr><th>Class</th><th>Detections</th>{% if job.asset.is_video and job.params.track %}<th title="Distinct track IDs">Distinct objects</th>{% endif %}<th>Best conf</th>{% if job.asset.is_video %}<th>First / last seen</th>{% endif %}</tr></thead>
+        <tbody>
+        {% for c in job.result.classes %}
+          <tr>
+            <td><a href="?class={{ c.class_name|urlencode }}">{{ c.class_name }}</a></td>
+            <td>{{ c.detections|intcomma }}</td>
+            {% if job.asset.is_video and job.params.track %}<td>{{ c.objects|default:"—" }}</td>{% endif %}
+            <td>{{ c.max_conf }}</td>
+            {% if job.asset.is_video %}<td class="small"><a href="#" data-seek="{{ c.first_t }}">{{ c.first_t|floatformat:1 }} s</a> – <a href="#" data-seek="{{ c.last_t }}">{{ c.last_t|floatformat:1 }} s</a></td>{% endif %}
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% else %}<p class="muted">Nothing detected. Try a lower confidence or a larger image size.</p>{% endif %}
+    </div>
+    <div class="panel" style="flex:1;min-width:260px">
+      <h2 style="margin-top:0">Run details</h2>
+      <dl class="kv small">
+        <dt>Model</dt><dd>{{ job.model_snapshot.name }}</dd>
+        <dt>Confidence</dt><dd>{{ job.params.conf }}</dd>
+        <dt>Image size</dt><dd>{{ job.params.imgsz }} px</dd>
+        {% if job.asset.is_video %}
+        <dt>Every Nth frame</dt><dd>{{ job.params.vid_stride }}</dd>
+        <dt>Tracking</dt><dd>{% if job.params.track %}{{ job.params.tracker }}{% else %}off{% endif %}</dd>
+        <dt>Frames analysed</dt><dd>{{ job.result.frames_processed|intcomma }} of {{ job.result.frames_total|intcomma }}</dd>
+        <dt>Speed</dt><dd>{{ job.result.fps_processed }} frames/s</dd>
+        {% endif %}
+        <dt>Device</dt><dd>{{ job.device }}</dd>
+        <dt>Took</dt><dd>{{ job.duration_s|floatformat:1 }} s</dd>
+      </dl>
+      <details style="margin-top:.75rem"><summary>Exact settings (JSON)</summary><pre>{{ params_json }}</pre></details>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="row"><h2 style="margin:0">Detections{% if cls %}: {{ cls }} <a class="small" href="?">(show all)</a>{% endif %}</h2>
+      <span class="spacer"></span><span class="small muted">{{ page.paginator.count|intcomma }} rows</span></div>
+    {% if page.object_list %}
+    <table class="small">
+      <thead><tr>{% if job.asset.is_video %}<th>Time</th><th>Frame</th><th>Track</th>{% endif %}<th>Class</th><th>Conf</th><th>Box (x1, y1, x2, y2)</th></tr></thead>
+      <tbody>
+      {% for d in page.object_list %}
+        <tr>
+          {% if job.asset.is_video %}<td><a href="#" data-seek="{{ d.t_s }}">{{ d.t_s|floatformat:2 }} s</a></td><td>{{ d.frame_idx }}</td><td>{{ d.track_id|default_if_none:"—" }}</td>{% endif %}
+          <td>{{ d.class_name }}</td><td>{{ d.conf|floatformat:2 }}</td>
+          <td class="mono">{{ d.x1|floatformat:0 }}, {{ d.y1|floatformat:0 }}, {{ d.x2|floatformat:0 }}, {{ d.y2|floatformat:0 }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <div class="row small" style="margin-top:.5rem">
+      {% if page.has_previous %}<a href="?{% if cls %}class={{ cls|urlencode }}&{% endif %}page={{ page.previous_page_number }}">← Previous</a>{% endif %}
+      <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a href="?{% if cls %}class={{ cls|urlencode }}&{% endif %}page={{ page.next_page_number }}">Next →</a>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+{% endif %}
+
+{% if can_edit and not job.is_active %}
+<form method="post" action="{% url 'jobs:delete' job.pk %}" onsubmit="return confirm('Delete this analysis run and its outputs?');">{% csrf_token %}
+  <button class="danger small">Delete this run</button>
+</form>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/job.js' %}"></script>{% endblock %}

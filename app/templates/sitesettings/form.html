@@ -1,15 +1,31 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Global settings{% endblock %}
 {% block content %}
 <h1>Global settings</h1>
-<p class="muted">Limits and defaults for every user on this server. Per-workflow job defaults are added here as each workflow ships.</p>
+<p class="muted">Limits and defaults for every user on this server. Users can still change the analysis settings on each run; these are only the starting values.</p>
+
+<h2>Detection defaults (images and video)</h2>
+<div class="panel">
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="section" value="detect">
+    {% include "jobs/_detect_fields.html" with show_video=True %}
+    <p style="margin-top:1rem"><button class="primary" type="submit">Save detection defaults</button></p>
+  </form>
+</div>
+
+<h2>Limits and access</h2>
 <div class="panel" style="max-width:760px">
   <form method="post" class="form-grid">{% csrf_token %}
     {{ form.as_p }}
     <button class="primary" type="submit">Save</button>
   </form>
-  <form method="post" style="margin-top:1rem" onsubmit="return confirm('Reset all global settings to factory defaults?');">{% csrf_token %}
-    <button class="danger small" name="reset" value="1">Reset to factory defaults</button>
+</div>
+
+<div class="panel" style="max-width:760px">
+  <form method="post" onsubmit="return confirm('Reset ALL global settings and defaults to factory values?');">{% csrf_token %}
+    <button class="danger small" name="reset" value="1">Reset everything to factory defaults</button>
   </form>
 </div>
 {% endblock %}
+{% block scripts %}<script src="{% static 'js/range-input.js' %}"></script>{% endblock %}

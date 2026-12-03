@@ -1,0 +1,46 @@
+{# Shared detection fields. Context: defaults, detect_models, default_model_id, imgsz_range, show_video #}
+<div class="fieldset">
+  <div>
+    <label for="f-model">Model</label>
+    <select id="f-model" name="model_id">
+      {% for m in detect_models %}
+        <option value="{{ m.pk }}" {% if m.pk|stringformat:"s" == default_model_id %}selected{% endif %}>{{ m.name }}{% if not m.is_bundled %} (uploaded){% endif %}</option>
+      {% endfor %}
+    </select>
+    <p class="hint">Upload more on the <a href="{% url 'mlmodels:list' %}">Models</a> page.</p>
+  </div>
+  <div>
+    <label for="f-conf">Confidence threshold</label>
+    <div class="range-input" data-decimals="2">
+      <input type="range" min="0" max="1" step="0.01" value="{{ defaults.conf }}" aria-label="Confidence slider">
+      <input id="f-conf" type="number" name="conf" min="0" max="1" step="0.01" value="{{ defaults.conf }}">
+    </div>
+    <p class="hint">0–1. Lower finds more objects, with more false positives.</p>
+  </div>
+  <div>
+    <label for="f-imgsz">Image size (px)</label>
+    <div class="range-input" data-decimals="0" data-snap="{{ imgsz_range.2 }}">
+      <input type="range" min="{{ imgsz_range.0 }}" max="{{ imgsz_range.1 }}" step="{{ imgsz_range.2 }}" value="{{ defaults.imgsz }}" aria-label="Image size slider">
+      <input id="f-imgsz" type="number" name="imgsz" min="{{ imgsz_range.0 }}" max="{{ imgsz_range.1 }}" step="{{ imgsz_range.2 }}" value="{{ defaults.imgsz }}">
+    </div>
+    <p class="hint">640 is YOLO's default. Larger sizes find small objects better but run slower (1280 takes about 4× as long).</p>
+  </div>
+  {% if show_video %}
+  <div>
+    <label for="f-stride">Analyse every Nth frame</label>
+    <div class="range-input" data-decimals="0">
+      <input type="range" min="1" max="30" step="1" value="{{ defaults.vid_stride }}" aria-label="Frame stride slider">
+      <input id="f-stride" type="number" name="vid_stride" min="1" max="30" step="1" value="{{ defaults.vid_stride }}">
+    </div>
+    <p class="hint">1 = every frame. 2–5 is much faster and usually enough for tracking.</p>
+  </div>
+  <div>
+    <label><input type="checkbox" name="track" {% if defaults.track %}checked{% endif %}> Track objects across frames</label>
+    <select name="tracker" aria-label="Tracker">
+      <option value="bytetrack" {% if defaults.tracker == 'bytetrack' %}selected{% endif %}>ByteTrack (fast)</option>
+      <option value="botsort" {% if defaults.tracker == 'botsort' %}selected{% endif %}>BoT-SORT</option>
+    </select>
+    <p class="hint">Gives each object an ID, so you can count distinct objects. Needed for the timeline.</p>
+  </div>
+  {% endif %}
+</div>
