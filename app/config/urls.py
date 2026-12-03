@@ -1,6 +1,8 @@
 from django.contrib import admin
 from django.urls import include, path
 
+from projects import views as projects_views
+
 from .api import api
 
 urlpatterns = [
@@ -12,5 +14,6 @@ urlpatterns = [
     path("jobs/", include("jobs.urls")),
     path("models/", include("mlmodels.urls")),
     path("projects/", include("projects.urls")),
+    path("search/", projects_views.search_view, name="search"),
     path("", include("core.urls")),
 ]

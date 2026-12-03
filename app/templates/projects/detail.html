@@ -28,23 +28,34 @@
 {% endif %}
 
 <div class="tabs">
-  <a href="?" class="{% if not kind %}active{% endif %}">All</a>
-  <a href="?kind=image" class="{% if kind == 'image' %}active{% endif %}">Images</a>
-  <a href="?kind=video" class="{% if kind == 'video' %}active{% endif %}">Videos</a>
+  <a href="?{% if tag %}tag={{ tag|urlencode }}{% endif %}" class="{% if not kind %}active{% endif %}">All</a>
+  <a href="?kind=image{% if tag %}&tag={{ tag|urlencode }}{% endif %}" class="{% if kind == 'image' %}active{% endif %}">Images</a>
+  <a href="?kind=video{% if tag %}&tag={{ tag|urlencode }}{% endif %}" class="{% if kind == 'video' %}active{% endif %}">Videos</a>
 </div>
+{% if asset_tags %}
+<div class="tag-filter small">
+  <span class="muted">Tags:</span>
+  <a class="badge {% if not tag %}ok{% endif %}" href="?{% if kind %}kind={{ kind }}{% endif %}">any</a>
+  {% for t in asset_tags %}<a class="badge {% if tag|lower == t.name|lower %}ok{% endif %}" href="?tag={{ t.name|urlencode }}{% if kind %}&kind={{ kind }}{% endif %}">{{ t.name }} · {{ t.assets }}</a>{% endfor %}
+</div>
+{% endif %}
+{% include "projects/_tag_datalist.html" %}
 
 {% if assets %}
-{% if can_edit and has_images %}
+{% if can_edit %}
+{% include "projects/_tagbar.html" with kind="asset" %}
+{% if has_images %}
 <form id="sat-batch" method="get" action="{% url 'jobs:satellite-batch' project.pk %}" class="row small" style="margin-bottom:.75rem">
   <button type="submit" data-batch-btn disabled>Satellite / large-image analysis of ticked images</button>
-  <span class="muted"><span data-batch-count>0</span> ticked · up to {{ site.max_satellite_images }} at once, same settings for each</span>
+  <span class="muted"><span data-batch-count>0</span> image(s) ticked · up to {{ site.max_satellite_images }} at once, same settings for each</span>
 </form>
+{% endif %}
 {% endif %}
 <div class="grid">
   {% for a in assets %}
-  <div class="pick-card">
-  {% if can_edit and a.kind == 'image' %}<label class="pick" title="Tick to analyse several images together"><input type="checkbox" form="sat-batch" name="asset" value="{{ a.pk }}" data-batch-pick> pick</label>{% endif %}
-  <a class="card" href="{% url 'assets:detail' a.pk %}">
+  <div class="pick-card card" data-pick-card>
+  {% if can_edit %}<label class="pick" title="Tick to tag several files at once{% if a.kind == 'image' %}, or to analyse several images together{% endif %}"><input type="checkbox" {% if a.kind == 'image' %}form="sat-batch" name="asset" value="{{ a.pk }}" data-batch-pick{% endif %} data-tag-pick="{{ a.pk }}" data-tag-kind="asset"> pick</label>{% endif %}
+  <a class="card-link" href="{% url 'assets:detail' a.pk %}">
     <div class="thumb">
       {% if a.browser_viewable %}
         <img src="{% url 'assets:file' a.pk %}" loading="lazy" alt="">
@@ -59,9 +70,12 @@
       <div class="small muted">{{ a.kind }} · {{ a.width }}×{{ a.height }}{% if a.duration_s %} · {{ a.duration_s|floatformat:1 }} s{% endif %}{% if a.geo %} · <span title="Georeferenced: {{ a.geo.crs_name }}">geo</span>{% endif %}</div>
     </div>
   </a>
+  <div class="card-tags">{% include "projects/_tags.html" with kind="asset" obj=a compact=True %}</div>
   </div>
   {% endfor %}
 </div>
+{% elif tag %}
+<div class="panel muted">No files tagged '{{ tag }}'{% if kind %} among the {{ kind }}s{% endif %}. <a href="?">Show all</a></div>
 {% else %}
 <div class="panel muted">No files yet.</div>
 {% endif %}
@@ -78,6 +92,63 @@
 </tbody></table>
 </div>
 {% endif %}
+
+<h2 id="tags">Tags</h2>
+<div class="panel">
+  {% if tags %}
+  <table class="small"><thead><tr><th>Tag</th><th>Files</th><th>Runs</th><th>Keyframes</th><th>Groups</th><th>Objects</th>{% if can_edit %}<th></th>{% endif %}</tr></thead><tbody>
+  {% for t in tags %}
+    <tr><td><a class="tag" href="{% url 'search' %}?project={{ project.pk }}&tag={{ t.name|urlencode }}" title="Everything tagged {{ t.name }}">{{ t.name }}</a></td>
+      <td>{{ t.assets|default:"" }}</td><td>{{ t.jobs|default:"" }}</td><td>{{ t.keyframes|default:"" }}</td><td>{{ t.groups|default:"" }}</td><td>{{ t.detections|default:"" }}</td>
+      {% if can_edit %}<td style="text-align:right">
+        <form class="inline row" method="post" action="{% url 'projects:tag-rename' project.pk t.id %}" style="gap:.3rem;justify-content:flex-end">{% csrf_token %}
+          <input type="text" name="name" value="{{ t.name }}" maxlength="64" aria-label="New name for {{ t.name }}" style="width:9rem;padding:.2rem .4rem">
+          <button class="small" title="Rename (to an existing name merges the two tags)">Rename</button></form>
+        <form class="inline" method="post" action="{% url 'projects:tag-delete' project.pk t.id %}" onsubmit="return confirm('Delete the tag {{ t.name|escapejs }}? Tagged items are kept.');">{% csrf_token %}<button class="small danger">Delete</button></form>
+      </td>{% endif %}</tr>
+  {% endfor %}</tbody></table>
+  {% else %}
+  <p class="small muted">No tags yet. Tick files above and use "Tag ticked", or add tags on a file's, run's, keyframe's or satellite result's page. Tags make things findable in <a href="{% url 'search' %}">Search</a> and let you export just part of the project.</p>
+  {% endif %}
+</div>
+
+<h2 id="export">Export</h2>
+<div class="panel">
+  <form method="post" action="{% url 'projects:export' project.pk %}">{% csrf_token %}
+    <div class="fieldset">
+      <div>
+        <label><input type="checkbox" name="include_originals" checked> Original files</label>
+        <p class="hint">Re-hashed during export and checked against the SHA-256 taken at upload.</p>
+        <label><input type="checkbox" name="include_runs" checked> Finished analysis runs</label>
+        <p class="hint">Exact settings, model and its hash, detections (CSV), timelines, tags and notes.</p>
+      </div>
+      <div>
+        <label><input type="checkbox" name="include_media" checked> Result images and videos</label>
+        <p class="hint">Annotated media, keyframes, cut-outs, panoramas, GeoJSON.</p>
+        <label><input type="checkbox" name="include_labels" checked> YOLO training labels</label>
+        <p class="hint">For image, satellite (OBB format) and keyframe runs.</p>
+      </div>
+      <div>
+        <label for="export-tag">Only items tagged</label>
+        <select id="export-tag" name="tag"><option value="">everything</option>
+          {% for t in tags %}<option>{{ t.name }}</option>{% endfor %}</select>
+        <p class="hint">Files with the tag, and runs with the tag or on a tagged file.</p>
+      </div>
+    </div>
+    <p><button class="primary" type="submit">Build export (ZIP)</button> <span class="small muted">Runs in the background; a manifest.json lists every file's hash and every run's settings.</span></p>
+  </form>
+  {% if exports %}
+  <table class="small" style="margin-top:.5rem" {% for e in exports %}{% if e.is_active %}data-reload-when-done{% endif %}{% endfor %}><thead><tr><th>Export</th><th>Scope</th><th>Status</th><th>Size</th><th>By</th><th></th></tr></thead><tbody>
+  {% for e in exports %}
+    <tr data-job="{{ e.pk }}" {% if e.is_active %}data-active{% endif %}><td><a href="{% url 'jobs:detail' e.pk %}">{{ e.created_at|date:"Y-m-d H:i" }}</a></td>
+      <td>{% if e.params.tag %}tag '{{ e.params.tag }}'{% else %}everything{% endif %}{% if not e.params.include_originals %} · no originals{% endif %}{% if not e.params.include_media %} · no media{% endif %}</td>
+      <td><span class="badge st-{{ e.status }}" data-job-badge>{{ e.get_status_display }}</span> <span class="small muted" data-job-pct>{% if e.is_active %}{% widthratio e.progress 1 100 %}%{% endif %}</span></td>
+      <td data-job-result>{% if e.status == 'done' %}{{ e.result.size_bytes|filesizeformat }}{% endif %}</td>
+      <td class="muted">{{ e.created_by.username|default:"?" }}</td>
+      <td>{% if e.status == 'done' %}<a class="btn small download" href="{% url 'jobs:output' e.pk 'export' %}">⬇ Download</a>{% endif %}</td></tr>
+  {% endfor %}</tbody></table>
+  {% endif %}
+</div>
 
 {% if is_owner %}
 <h2>Members</h2>

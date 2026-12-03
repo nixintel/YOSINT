@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}Search{% if s.q %} · {{ s.q }}{% endif %}{% endblock %}
+{% block content %}
+<h1>Search</h1>
+<form method="get" class="panel" role="search">
+  <div class="fieldset">
+    <div style="grid-column: span 2">
+      <label for="q">Words</label>
+      <input id="q" type="search" name="q" value="{{ s.q }}" placeholder="file name, tag, class, notes… e.g. plane krasnodar" autofocus>
+      <p class="hint">Every word must match somewhere: file names, notes, tags, class names, project names, model names. Parts of words count (<em>kras</em> finds krasnodar_1.png).</p>
+    </div>
+    <div>
+      <label for="project">Project</label>
+      <select id="project" name="project"><option value="">all my projects</option>
+        {% for p in projects %}<option value="{{ p.pk }}" {% if s.project == p.pk|stringformat:"s" %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="tag">Tag</label>
+      <select id="tag" name="tag"><option value="">any</option>
+        {% for t in tag_names %}<option {% if s.tag|lower == t|lower %}selected{% endif %}>{{ t }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="cls">Detected class</label>
+      <select id="cls" name="cls"><option value="">any</option>
+        {% for c in class_names %}<option {% if s.cls == c %}selected{% endif %}>{{ c }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="min_conf">Confidence at least</label>
+      <input id="min_conf" type="number" name="min_conf" min="0" max="1" step="0.01" value="{{ s.min_conf|default_if_none:'' }}" placeholder="0–1">
+    </div>
+    <div>
+      <label for="kind">Media</label>
+      <select id="kind" name="kind"><option value="">images and videos</option>
+        <option value="image" {% if s.kind == 'image' %}selected{% endif %}>images</option>
+        <option value="video" {% if s.kind == 'video' %}selected{% endif %}>videos</option>
+      </select>
+    </div>
+    <div>
+      <label for="since">From</label>
+      <input id="since" type="date" name="since" value="{{ s.since|date:'Y-m-d' }}">
+    </div>
+    <div>
+      <label for="until">To</label>
+      <input id="until" type="date" name="until" value="{{ s.until|date:'Y-m-d' }}">
+      <p class="hint">Upload date for files, run date for everything else.</p>
+    </div>
+  </div>
+  <div class="row" style="margin-top:.75rem"><button class="primary" type="submit">Search</button><a href="{% url 'search' %}" class="small">clear</a>
+    {% if sections %}<span class="small muted">{{ n_results|intcomma }} result{{ n_results|pluralize }}</span>{% endif %}</div>
+</form>
+
+{% if s.empty %}
+<p class="muted">Type some words or choose a filter. Tags are added on file, run, keyframe and satellite result pages.</p>
+{% endif %}
+
+{% for sec in sections %}
+{% if sec.total or sec.tagged %}
+<div class="panel search-sec" id="{{ sec.key }}">
+  <h2 style="margin-top:0">{{ sec.title }} <span class="small muted">{{ sec.total|intcomma }}{% if sec.total > sec.rows|length %}, first {{ sec.rows|length }} shown{% endif %}</span></h2>
+
+  {% if sec.key == 'files' %}
+  <table class="small"><thead><tr><th></th><th>File</th><th>Project</th><th>Type</th><th>Uploaded</th><th>Tags</th><th>Notes</th></tr></thead><tbody>
+  {% for a in sec.rows %}
+    <tr><td>{% if a.browser_viewable and a.kind == 'image' %}<img class="tl-thumb" src="{% url 'assets:file' a.pk %}" loading="lazy" alt="">{% elif a.has_preview %}<img class="tl-thumb" src="{% url 'assets:preview' a.pk %}" loading="lazy" alt="">{% endif %}</td>
+      <td><a href="{% url 'assets:detail' a.pk %}">{{ a.original_name }}</a></td>
+      <td><a href="{% url 'projects:detail' a.project_id %}">{{ a.project.name }}</a></td>
+      <td>{{ a.kind }}</td><td class="muted">{{ a.uploaded_at|date:"Y-m-d" }}</td>
+      <td>{% for t in a.tags.all %}<span class="tag"><a href="?tag={{ t.name|urlencode }}">{{ t.name }}</a></span> {% endfor %}</td>
+      <td class="muted">{{ a.notes|truncatechars:90 }}</td></tr>
+  {% endfor %}</tbody></table>
+
+  {% elif sec.key == 'runs' %}
+  <table class="small"><thead><tr><th>Run</th><th>File</th><th>Project</th><th>Status</th><th>Date</th><th>Tags</th><th>Notes</th></tr></thead><tbody>
+  {% for j in sec.rows %}
+    <tr><td><a href="{% url 'jobs:detail' j.pk %}">{{ j.get_type_display }}</a></td>
+      <td>{% if j.asset %}<a href="{% url 'assets:detail' j.asset_id %}">{{ j.asset.original_name }}</a>{% else %}<span class="muted">whole project</span>{% endif %}</td>
+      <td><a href="{% url 'projects:detail' j.project_id %}">{{ j.project.name }}</a></td>
+      <td><span class="badge st-{{ j.status }}">{{ j.get_status_display }}</span></td>
+      <td class="muted">{{ j.created_at|date:"Y-m-d H:i" }}</td>
+      <td>{% for t in j.tags.all %}<span class="tag"><a href="?tag={{ t.name|urlencode }}">{{ t.name }}</a></span> {% endfor %}</td>
+      <td class="muted">{{ j.notes|truncatechars:90 }}</td></tr>
+  {% endfor %}</tbody></table>
+
+  {% elif sec.key == 'objects' %}
+  {% if sec.rows %}
+  <table class="small"><thead><tr><th>Class</th><th>How many</th><th>Best conf</th><th>In</th><th>Run</th></tr></thead><tbody>
+  {% for r in sec.rows %}{% if r.job %}
+    <tr><td><strong>{{ r.class_name }}</strong></td><td>{{ r.n|intcomma }}</td><td>{{ r.best|floatformat:2 }}</td>
+      <td>{% if r.job.asset %}<a href="{% url 'assets:detail' r.job.asset_id %}">{{ r.job.asset.original_name }}</a>{% endif %} <span class="muted">· {{ r.job.project.name }}</span></td>
+      <td><a href="{% url 'jobs:detail' r.job.pk %}?class={{ r.class_name|urlencode }}">{{ r.job.get_type_display }}, {{ r.job.created_at|date:"Y-m-d" }}</a></td></tr>
+  {% endif %}{% endfor %}</tbody></table>
+  {% endif %}
+  {% if sec.tagged %}
+  <h3 class="small" style="margin:1rem 0 .4rem">Tagged objects</h3>
+  <div class="grid cutout-grid">
+    {% for d in sec.tagged %}
+    <div class="card">
+      {% if d.job.type == 'satellite' and d.job.result.crops %}<a class="thumb" href="{% url 'jobs:detail' d.job_id %}?view=cutouts&class={{ d.class_name|urlencode }}#detections"><img src="{% url 'jobs:file' d.job_id d.crop %}" loading="lazy" alt="{{ d.class_name }}"></a>{% endif %}
+      <div class="body"><strong>{{ d.class_name }}</strong> {{ d.conf|floatformat:2 }} <span class="muted">#{{ d.pk }}</span><br>
+        <span class="small muted">{{ d.job.asset.original_name }}</span>
+        <div class="tagbox compact">{% for t in d.tags.all %}<span class="tag"><a href="?tag={{ t.name|urlencode }}">{{ t.name }}</a></span>{% endfor %}</div></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% elif sec.key == 'keyframes' %}
+  <div class="grid kf-grid">
+    {% for kf in sec.rows %}
+    <div class="card">
+      <a class="thumb" href="{% url 'jobs:detail' kf.job_id %}"><img src="{% url 'jobs:file' kf.job_id kf.image %}" loading="lazy" alt="Keyframe {{ kf.number }}"></a>
+      <div class="body"><strong>#{{ kf.number }}</strong> <span class="mono">{{ kf.t_s|floatformat:1 }} s</span> <span class="muted">· {{ kf.job.asset.original_name }}</span>
+        <div class="small muted">{{ kf.classes|join:", " }}</div>
+        <div class="tagbox compact">{% for t in kf.tags.all %}<span class="tag"><a href="?tag={{ t.name|urlencode }}">{{ t.name }}</a></span>{% endfor %}</div>
+        {% if kf.notes %}<div class="small">{{ kf.notes|truncatechars:100 }}</div>{% endif %}</div>
+    </div>
+    {% endfor %}
+  </div>
+
+  {% elif sec.key == 'groups' %}
+  <table class="small"><thead><tr><th></th><th>Group</th><th>Class</th><th>Size</th><th>Video</th><th>Tags</th><th>Notes</th></tr></thead><tbody>
+  {% for g in sec.rows %}
+    <tr><td>{% if g.cover and g.cover.image %}<img class="tl-thumb" src="{% url 'jobs:file' g.job_id g.cover.image %}" loading="lazy" alt="">{% endif %}</td>
+      <td><a href="{% url 'jobs:detail' g.job_id %}#group-{{ g.number }}">Group {{ g.number }}</a>{% if g.label %} · {{ g.label }}{% endif %}</td>
+      <td>{{ g.class_name }}</td><td>{{ g.size }}</td><td>{{ g.job.asset.original_name }}</td>
+      <td>{% for t in g.tags.all %}<span class="tag"><a href="?tag={{ t.name|urlencode }}">{{ t.name }}</a></span> {% endfor %}</td>
+      <td class="muted">{{ g.notes|truncatechars:90 }}</td></tr>
+  {% endfor %}</tbody></table>
+  {% endif %}
+</div>
+{% endif %}
+{% endfor %}
+{% if sections and not n_results %}<div class="panel muted">Nothing matched. Try fewer words or fewer filters.</div>{% endif %}
+{% endblock %}

@@ -12,6 +12,7 @@
   var SLOTS = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"];
   var OTHER = "#8b919a";
   var LABEL_W = 132, ROW_H = 10, BAR_H = 8, LANE_PAD = 6, AXIS_H = 26, MAX_ROWS = 30, MIN_LANE_H = 34;
+  var KF_H = 22;
   function laneHeight(rows) { return Math.max(MIN_LANE_H, rows * ROW_H + 2 * LANE_PAD); }
 
   var duration = Math.max(data.duration || 0, 0.001);
@@ -113,7 +114,9 @@
       laneBox.innerHTML = '<p class="muted small">No objects to show. Try a smaller minimum duration, or show hidden classes.</p>';
       return;
     }
-    var height = AXIS_H + lanes.reduce(function (h, l) { return h + laneHeight(l.rows); }, 0);
+    var kfs = data.keyframes || [];
+    var kfH = kfs.length ? KF_H : 0;
+    var height = AXIS_H + kfH + lanes.reduce(function (h, l) { return h + laneHeight(l.rows); }, 0);
     var svg = el("svg", { width: width, height: height, role: "img",
                           "aria-label": "Timeline of detected objects; the table below lists the same data" }, laneBox);
 
@@ -161,6 +164,7 @@
       });
       y += laneH;
     });
+    if (kfs.length) drawKeyframes(svg, x, height - AXIS_H - kfH, width);
     el("line", { x1: LABEL_W, x2: width - 8, y1: height - AXIS_H, y2: height - AXIS_H, "class": "tl-axis" }, svg);
     var ph = el("line", { x1: LABEL_W, x2: LABEL_W, y1: 0, y2: height - AXIS_H, "class": "tl-playhead" }, svg);
     playheads.push({ line: ph, x: x });
@@ -168,6 +172,28 @@
       if (evt.target.classList.contains("tl-hit")) return;
       var r = svg.getBoundingClientRect(), px = evt.clientX - r.left;
       if (px >= LABEL_W) seek(((px - LABEL_W) / plotW) * duration);
+    });
+  }
+
+  // Keyframes (from a keyframes run of the same video) as markers in their own row above the axis.
+  function drawKeyframes(svg, x, y, width) {
+    el("line", { x1: 0, x2: width, y1: y, y2: y, "class": "tl-sep" }, svg);
+    var lbl = el("text", { x: 4, y: y + KF_H / 2 + 4, "class": "tl-lane" }, svg);
+    lbl.textContent = "keyframes";
+    var cy = y + KF_H / 2, r = 4.5;
+    data.keyframes.forEach(function (k) {
+      var cx = x(Math.min(k.t, duration));
+      var g = el("g", {}, svg);
+      el("path", { d: "M" + cx + " " + (cy - r) + "L" + (cx + r) + " " + cy + "L" + cx + " " + (cy + r) + "L" + (cx - r) + " " + cy + "Z",
+                   "class": "kf-marker" }, g);
+      var hit = el("rect", { x: cx - 6, y: y + 1, width: 12, height: KF_H - 2, fill: "transparent", "class": "tl-hit" }, g);
+      hit.addEventListener("mousemove", function (evt) {
+        showTip('<img src="' + k.thumb + '" alt="">' + "<strong>Keyframe #" + k.n + "</strong> at " + fmt(k.t) +
+          (k.classes && k.classes.length ? "<br>" + esc(k.classes.join(", ")) : "") +
+          '<br><span class="muted">Click to jump there</span>', evt);
+      });
+      hit.addEventListener("mouseleave", hideTip);
+      hit.addEventListener("click", function () { seek(k.t); });
     });
   }
 

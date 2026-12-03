@@ -95,6 +95,8 @@
 </div>
 {% endif %}
 
+{% include "jobs/_run_meta.html" %}
+{% include "projects/_tag_datalist.html" with project=job.project %}
 {% if can_edit and not job.is_active %}
 <form method="post" action="{% url 'jobs:delete' job.pk %}" onsubmit="return confirm('Delete this panorama run?');">{% csrf_token %}
   <button class="danger small">Delete this run</button>

@@ -1,0 +1,6 @@
+{# Tags and notes for a run. Context: job, can_edit, request #}
+<div class="panel run-meta">
+  <h2 style="margin-top:0">Tags &amp; notes</h2>
+  {% include "projects/_tags.html" with kind="job" obj=job project=job.project %}
+  {% include "projects/_notes.html" with kind="job" obj=job project=job.project %}
+</div>

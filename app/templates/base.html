@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}YOSINT{% endblock %} · YOSINT</title>
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <meta name="csrf-token" content="{{ csrf_token }}">
 </head>
 <body>
 {% if user.is_authenticated %}
@@ -14,6 +15,7 @@
   <nav>
     <a href="{% url 'projects:list' %}" class="{% if p|slice:':10' == '/projects/' %}active{% endif %}">Projects</a>
     <a href="{% url 'mlmodels:list' %}" class="{% if p|slice:':8' == '/models/' %}active{% endif %}">Models</a>
+    <a href="{% url 'search' %}" class="{% if p == '/search/' %}active{% endif %}">Search</a>
     <a href="{% url 'status' %}" class="{% if p == '/status/' %}active{% endif %}">System status</a>
     {% if user.is_staff %}
       <a href="{% url 'sitesettings:edit' %}" class="{% if p == '/settings/' %}active{% endif %}">Global settings</a>
@@ -23,6 +25,7 @@
     <a href="https://github.com/nixintel/YOSINT" target="_blank" rel="noopener">GitHub</a>
   </nav>
   {% endwith %}
+  <form class="header-search" method="get" action="{% url 'search' %}" role="search"><input type="search" name="q" placeholder="Search files, tags, objects…" aria-label="Search" value="{{ request.GET.q|default:'' }}"></form>
   <div class="user">
     <span>{{ user.username }}</span>
     <form class="inline" method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="small">Log out</button></form>
@@ -36,6 +39,7 @@
   {% block content %}{% endblock %}
 </main>
 <footer>YOSINT v{{ YOSINT_VERSION }} · self-hosted YOLO OSINT toolkit</footer>
+<script src="{% static 'js/tags.js' %}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

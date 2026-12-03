@@ -1,0 +1,10 @@
+{# Bulk tagging of ticked items. Context: kind, project; items carry data-tag-pick="<id>" data-tag-kind="<kind>" #}
+<div class="tagbar small" data-tagbar data-kind="{{ kind }}" data-url="{% url 'projects:tags-apply' project.pk %}">
+  <span class="muted"><strong data-tagbar-count>0</strong> ticked</span>
+  <a href="#" data-tagbar-all>tick all{% if page_note %} {{ page_note }}{% endif %}</a> · <a href="#" data-tagbar-none>none</a>
+  <span class="spacer"></span>
+  <input type="text" data-tagbar-input list="project-tags" placeholder="tag name" aria-label="Tag for the ticked items" maxlength="64">
+  <button type="button" class="small" data-tagbar-add disabled>Tag ticked</button>
+  <button type="button" class="small" data-tagbar-remove disabled>Untag ticked</button>
+  <span class="muted" data-tagbar-msg></span>
+</div>

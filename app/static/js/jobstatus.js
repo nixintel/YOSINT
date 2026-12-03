@@ -12,6 +12,7 @@
     r = r || {};
     if (type === "keyframes") return (r.n_keyframes || 0) + " keyframes" + (r.n_groups ? " · " + r.n_groups + " groups" : "");
     if (type === "panorama") return r.width ? r.width + " × " + r.height + " px · " + r.n_frames_used + " frames" : "";
+    if (type === "export") return r.size_bytes ? (r.size_bytes / 1048576).toFixed(1) + " MB" : "";
     return (r.total_detections || 0) + " detections";
   }
 

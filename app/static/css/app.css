@@ -30,7 +30,7 @@ h2 { font-size: 1.15rem; margin: 1.5rem 0 .75rem; }
 .btn.danger, button.danger { color: var(--err); }
 .btn.small, button.small { padding: .2rem .55rem; font-size: .85rem; }
 form.inline { display: inline; }
-input[type=text], input[type=password], input[type=email], input[type=number], input[type=file], select, textarea {
+input[type=text], input[type=password], input[type=email], input[type=number], input[type=file], input[type=search], input[type=date], select, textarea {
   background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: .45rem .6rem; font: inherit; width: 100%;
 }
 label { display: block; margin: .6rem 0 .25rem; color: var(--muted); font-size: .9rem; }
@@ -173,3 +173,32 @@ tr.sel td { background: var(--panel-2); }
 .cutout-grid .thumb { aspect-ratio: 1; }
 .cutout-grid .thumb img { object-fit: contain; }
 .card.sel { outline: 2px solid var(--accent); }
+
+/* tags, notes, bulk tagging */
+.tagbox { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; margin: .25rem 0 .5rem; }
+.tagbox.compact { margin: .3rem 0 0; }
+.tagbox:empty { display: none; }
+.tag { display: inline-flex; align-items: center; gap: .15rem; padding: .05rem .2rem .05rem .55rem; border-radius: 999px; font-size: .78rem; background: #1d2a3a; border: 1px solid #2f4a6b; }
+.tag a { color: #cfe3ff; }
+.tag-x { background: none; border: 0; color: var(--muted); padding: 0 .3rem; font-size: .9rem; line-height: 1; cursor: pointer; }
+.tag-x:hover { color: var(--err); border: 0; }
+
+.tag-input { width: 9rem; padding: .2rem .5rem !important; font-size: .82rem; }
+.tagbar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .5rem .75rem; margin: .5rem 0 .75rem; background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius); }
+.tagbar input[type=text] { width: 12rem; padding: .25rem .5rem; }
+.notes textarea { width: 100%; }
+.notes .row { margin-top: .35rem; gap: .6rem; }
+.card-tags { padding: 0 .75rem .5rem; }
+.tag-filter { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin: -.4rem 0 .9rem; }
+.header-search input { width: 14rem; padding: .3rem .6rem; font-size: .85rem; }
+.search-sec h2 { display: flex; gap: .6rem; align-items: baseline; }
+.search-sec td { vertical-align: top; }
+.kf-marker { fill: #d7dce3; cursor: pointer; }
+.kf-marker:hover { fill: #fff; }
+.ticked { outline: 2px solid var(--ok); outline-offset: -2px; }
+
+
+.cutout-grid .card .pick-row { display: flex; align-items: center; gap: .3rem; }
+input[type=date] { color-scheme: dark; }
+.card-link { display: block; color: inherit; }
+.card-link:hover { text-decoration: none; }

@@ -2,6 +2,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from assets.forms import UploadForm
@@ -43,10 +44,19 @@ def project_edit(request, pk):
 def project_detail(request, pk):
     project = get_project(request.user, pk)
     site = SiteSettings.load()
+    from jobs.models import Job
+
+    from .models import clean_tag_name
+    from .tagging import tag_counts
+
     kind = request.GET.get("kind")
-    assets = project.assets.all()
+    tag = clean_tag_name(request.GET.get("tag", ""))
+    assets = project.assets.prefetch_related("tags")
     if kind in ("image", "video"):
         assets = assets.filter(kind=kind)
+    if tag:
+        assets = assets.filter(tags__name__iexact=tag)
+    tags = tag_counts(project)
     return render(
         request,
         "projects/detail.html",
@@ -62,7 +72,11 @@ def project_detail(request, pk):
             "site": site,
             "member_form": AddMemberForm(),
             "members": project.members.select_related("user"),
-            "jobs": project.jobs.select_related("asset")[:10],
+            "jobs": project.jobs.exclude(type=Job.EXPORT).select_related("asset")[:10],
+            "exports": project.jobs.filter(type=Job.EXPORT).select_related("created_by")[:10],
+            "tag": tag,
+            "tags": tags,
+            "asset_tags": [t for t in tags if t["assets"]],
         },
     )
 
@@ -105,3 +119,118 @@ def member_remove(request, pk, member_id):
         raise PermissionDenied
     get_object_or_404(ProjectMember, pk=member_id, project=project).delete()
     return redirect("projects:detail", pk=project.pk)
+
+
+# ---------------------------------------------------------------- tags and notes
+
+def _json_or_back(request, project, payload, status=200):
+    from django.http import JsonResponse
+
+    if request.headers.get("Accept", "").startswith("application/json") or request.headers.get("X-Requested-With"):
+        return JsonResponse(payload, status=status)
+    if status >= 400:
+        messages.error(request, payload.get("error", "Could not save."))
+    from django.utils.http import url_has_allowed_host_and_scheme
+
+    for target in (request.POST.get("next"), request.META.get("HTTP_REFERER")):
+        if target and url_has_allowed_host_and_scheme(target, {request.get_host()}, request.is_secure()):
+            return redirect(target)
+    return redirect("projects:detail", pk=project.pk)
+
+
+@login_required
+@require_POST
+def tags_apply(request, pk):
+    """Add/remove tags on one or more objects. POST kind, id (repeated), add, remove (comma-separated)."""
+    from .tagging import TagError, apply_tags
+
+    project = get_project(request.user, pk, write=True)
+    try:
+        items = apply_tags(project, request.POST.get("kind", ""), request.POST.getlist("id"),
+                           add=request.POST.getlist("add"), remove=request.POST.getlist("remove"))
+    except TagError as exc:
+        return _json_or_back(request, project, {"error": str(exc)}, status=400)
+    return _json_or_back(request, project, {"items": items,
+                                            "project_tags": list(project.tags.values_list("name", flat=True))})
+
+
+@login_required
+@require_POST
+def notes_save(request, pk):
+    from .tagging import TagError, set_notes
+
+    project = get_project(request.user, pk, write=True)
+    try:
+        set_notes(project, request.POST.get("kind", ""), request.POST.get("id", ""), request.POST.get("notes", ""))
+    except TagError as exc:
+        return _json_or_back(request, project, {"error": str(exc)}, status=400)
+    if not request.headers.get("X-Requested-With"):
+        messages.success(request, "Notes saved.")
+    return _json_or_back(request, project, {"ok": True})
+
+
+@login_required
+@require_POST
+def tag_rename(request, pk, tag_id):
+    from .tagging import TagError, rename_tag
+
+    project = get_project(request.user, pk, write=True)
+    try:
+        tag = rename_tag(project, tag_id, request.POST.get("name", ""))
+        messages.success(request, f"Tag is now called '{tag.name}'.")
+    except TagError as exc:
+        messages.error(request, str(exc))
+    return redirect(reverse("projects:detail", args=[project.pk]) + "#tags")
+
+
+@login_required
+@require_POST
+def tag_delete(request, pk, tag_id):
+    project = get_project(request.user, pk, write=True)
+    tag = get_object_or_404(project.tags, pk=tag_id)
+    tag.delete()
+    messages.success(request, f"Deleted the tag '{tag.name}' (the tagged items are unchanged).")
+    return redirect(reverse("projects:detail", args=[project.pk]) + "#tags")
+
+
+@login_required
+@require_POST
+def export_create(request, pk):
+    from pydantic import ValidationError
+
+    from jobs.schemas import ExportParams, errors_text
+    from jobs.services import JobRejected, create_export_job
+
+    project = get_project(request.user, pk)
+    try:
+        params = ExportParams(**{k: request.POST.get(k) == "on" for k in
+                                 ("include_originals", "include_runs", "include_media", "include_labels")},
+                              tag=request.POST.get("tag", ""))
+        job = create_export_job(request.user, project, params)
+    except ValidationError as exc:
+        messages.error(request, f"Invalid export settings: {errors_text(exc)}")
+    except JobRejected as exc:
+        messages.error(request, str(exc))
+    else:
+        return redirect("jobs:detail", pk=job.pk)
+    return redirect(reverse("projects:detail", args=[project.pk]) + "#export")
+
+
+@login_required
+def search_view(request):
+    from jobs.models import Detection
+
+    from .models import Tag
+    from .search import SearchQuery, search
+
+    s = SearchQuery.from_params(request.GET)
+    projects = list(projects_for(request.user).order_by("name"))
+    sections = [] if s.empty else search(request.user, s)
+    return render(request, "projects/search.html", {
+        "s": s, "sections": sections, "projects": projects,
+        "tag_names": sorted({n for n in Tag.objects.filter(project__in=projects).values_list("name", flat=True)},
+                            key=str.lower),
+        "class_names": list(Detection.objects.filter(job__project__in=projects).order_by("class_name")
+                            .values_list("class_name", flat=True).distinct()[:300]),
+        "n_results": sum(sec.total for sec in sections),
+    })

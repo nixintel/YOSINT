@@ -65,16 +65,18 @@
       <a class="badge {% if cls == name %}ok{% endif %}" href="?class={{ name|urlencode }}{% if not show_annotated %}&view=clean{% endif %}">{{ name }} · {{ n }}</a>
     {% endfor %}
   </div>
+  {% if can_edit %}{% include "projects/_tagbar.html" with kind="keyframe" project=job.project page_note="on this page" %}{% endif %}
   <div class="grid kf-grid" style="margin-top:1rem">
     {% for kf in page.object_list %}
     {% if show_annotated and kf.annotated %}{% url 'jobs:file' job.pk kf.annotated as src %}{% else %}{% url 'jobs:file' job.pk kf.image as src %}{% endif %}
-    <div class="card">
+    <div class="card" data-pick-card>
       <a class="thumb" href="{{ src }}" target="_blank" rel="noopener"><img src="{{ src }}" loading="lazy" alt="Keyframe {{ kf.number }} at {{ kf.t_s|floatformat:1 }} s"></a>
       <div class="body">
         <div class="row" style="gap:.4rem"><strong>#{{ kf.number }}</strong><span class="mono">{{ kf.t_s|floatformat:1 }} s</span><span class="spacer"></span>
-          {% if can_stitch %}<label class="kf-pick" title="Tick two or more keyframes to stitch them into a panorama"><input type="checkbox" form="stitch-form" name="keyframes" value="{{ kf.number }}" data-kf-pick> stitch</label>{% endif %}
+          {% if can_edit %}<label class="kf-pick" title="Tick to tag several keyframes{% if can_stitch %}, or to stitch two or more into a panorama{% endif %}"><input type="checkbox" {% if can_stitch %}form="stitch-form" name="keyframes" value="{{ kf.number }}" data-kf-pick{% endif %} data-tag-pick="{{ kf.pk }}" data-tag-kind="keyframe"> pick</label>{% endif %}
           <a class="small" href="{% url 'jobs:file' job.pk kf.image %}?download=1" title="Download the clean frame">⬇</a></div>
         <div class="small muted">{{ kf.classes|join:", " }}</div>
+        {% include "projects/_tags.html" with kind="keyframe" obj=kf project=job.project compact=True %}
       </div>
     </div>
     {% endfor %}
@@ -106,8 +108,9 @@
   <p class="small muted">Cut-outs of the same class that look alike (similarity ≥ {{ job.params.similarity_threshold }}). Groups are a lead, not proof: check them by eye. The same person can still end up in two groups (different pose or distance); lower the threshold to merge more. Click a cut-out to find similar objects across the whole project.</p>
   {% if not groups %}<p class="muted">No two cut-outs were similar enough to group. Try a lower threshold.</p>{% endif %}
   {% for item in groups %}
-  <div class="group-row">
-    <div class="group-head"><strong>Group {{ item.g.number }}</strong> <span class="muted">· {{ item.g.class_name }} · {{ item.g.size }} cut-out{{ item.g.size|pluralize }}</span></div>
+  <div class="group-row" id="group-{{ item.g.number }}">
+    <div class="group-head"><strong>Group {{ item.g.number }}</strong> <span class="muted">· {{ item.g.class_name }} · {{ item.g.size }} cut-out{{ item.g.size|pluralize }}</span>
+      {% include "projects/_tags.html" with kind="group" obj=item.g project=job.project %}</div>
     <div class="crop-strip">
       {% for c in item.crops %}
       <a href="{% url 'jobs:crop-similar' c.pk %}" title="{{ c.class_name }} {{ c.conf|floatformat:2 }} at {{ c.keyframe.t_s|floatformat:1 }} s (keyframe #{{ c.keyframe.number }}). Click to find similar."><img src="{% url 'jobs:file' job.pk c.image %}" loading="lazy" alt="{{ c.class_name }}"></a>
@@ -143,6 +146,8 @@
 {% endif %}
 {% endif %}
 
+{% include "jobs/_run_meta.html" %}
+{% include "projects/_tag_datalist.html" with project=job.project %}
 {% if can_edit and not job.is_active %}
 <form method="post" action="{% url 'jobs:delete' job.pk %}" onsubmit="return confirm('Delete this run, its keyframes and cut-outs?');">{% csrf_token %}
   <button class="danger small">Delete this run</button>

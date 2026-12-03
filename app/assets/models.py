@@ -27,6 +27,7 @@ class MediaAsset(models.Model):
     frame_count = models.PositiveIntegerField(null=True, blank=True)
     metadata = models.JSONField(default=dict, blank=True, help_text="EXIF (incl. GPS) or ffprobe details.")
     notes = models.TextField(blank=True)
+    tags = models.ManyToManyField("projects.Tag", blank=True, related_name="assets")
     uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
     uploaded_at = models.DateTimeField(auto_now_add=True)
 

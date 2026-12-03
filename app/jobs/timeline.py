@@ -70,3 +70,12 @@ def timeline_payload(job: Job, thumb_url) -> dict:
         "counts": tl.get("counts", {}),
         "objects": objects,
     }
+
+
+TIMELINE_CSV_HEADER = ["object_id", "class", "start_s", "end_s", "visible_s", "max_conf", "detections",
+                       "raw_track_ids", "segments"]
+
+
+def timeline_csv_row(o: TrackedObject) -> list:
+    return [o.object_id, o.class_name, o.start_t, o.end_t, o.duration_s, o.max_conf, o.n_detections,
+            " ".join(map(str, o.raw_track_ids)), " ".join(f"{s:.2f}-{e:.2f}" for s, e in o.segments)]

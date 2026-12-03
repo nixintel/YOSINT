@@ -84,6 +84,8 @@
     <div class="row">
       <h2 style="margin:0" id="timeline-heading">Timeline</h2>
       <span class="small muted">{{ timeline.n_objects }} object{{ timeline.n_objects|pluralize }}{% if not timeline.tracked %} (tracking was off, so one row per class){% endif %}</span>
+      {% if kf_job %}<span class="small muted">· <span aria-hidden="true">◆</span> {{ kf_job.result.n_keyframes }} keyframes from <a href="{% url 'jobs:detail' kf_job.pk %}">the keyframes run of {{ kf_job.created_at|date:"j M H:i" }}</a></span>
+      {% else %}<span class="small muted">· run <a href="{% url 'assets:detail' job.asset_id %}?tab=keyframes">keyframe extraction</a> on this video to pin its keyframes here</span>{% endif %}
       <span class="spacer"></span>
       <a class="btn small" href="{% url 'jobs:timeline-export' job.pk 'csv' %}">Timeline CSV</a>
       <a class="btn small" href="{% url 'jobs:timeline-export' job.pk 'json' %}">JSON</a>
@@ -139,6 +141,8 @@
   </div>
 {% endif %}
 
+{% include "jobs/_run_meta.html" %}
+{% include "projects/_tag_datalist.html" with project=job.project %}
 {% if can_edit and not job.is_active %}
 <form method="post" action="{% url 'jobs:delete' job.pk %}" onsubmit="return confirm('Delete this analysis run and its outputs?');">{% csrf_token %}
   <button class="danger small">Delete this run</button>

@@ -112,29 +112,34 @@
     <span class="spacer"></span>
     <a class="btn primary download" href="{% url 'jobs:cutouts-zip' job.pk %}">⬇ Download all cut-outs (ZIP)</a>
   </div>
+  {% if can_edit %}{% include "projects/_tagbar.html" with kind="detection" project=job.project page_note="on this page" %}{% endif %}
   <div class="grid cutout-grid" style="margin-top:.75rem">
     {% for d in page.object_list %}
-    <div class="card" data-row="{{ d.id }}">
+    <div class="card" data-row="{{ d.id }}" data-pick-card>
       <a class="thumb" href="{% url 'jobs:file' job.pk d.crop %}" target="_blank" rel="noopener" title="Open the full-resolution cut-out"><img src="{% url 'jobs:file' job.pk d.crop %}" loading="lazy" alt="{{ d.class_name }} {{ d.conf|floatformat:2 }}"></a>
       <div class="body small">
-        <div class="row" style="gap:.3rem"><strong>{{ d.class_name }}</strong><span class="muted">{{ d.conf|floatformat:2 }}</span><span class="spacer"></span><a href="#" data-zoom-to="{{ d.id }}" title="Show it on the image">Show</a></div>
+        <div class="row" style="gap:.3rem">{% if can_edit %}<input type="checkbox" data-tag-pick="{{ d.id }}" data-tag-kind="detection" aria-label="Tick object {{ d.id }}">{% endif %}<strong>{{ d.class_name }}</strong><span class="muted">{{ d.conf|floatformat:2 }}</span><span class="spacer"></span><a href="#" data-zoom-to="{{ d.id }}" title="Show it on the image">Show</a></div>
         <div class="muted">{% if d.length_m is not None %}{{ d.length_m|floatformat:1 }} × {{ d.width_m|floatformat:1 }} m{% else %}{{ d.len_px|floatformat:0 }} × {{ d.wid_px|floatformat:0 }} px{% endif %} · #{{ d.id }}</div>
+        {% include "projects/_tags.html" with kind="detection" obj=d project=job.project compact=True %}
       </div>
     </div>
     {% endfor %}
   </div>
   {% else %}
+  {% if can_edit %}{% include "projects/_tagbar.html" with kind="detection" project=job.project page_note="on this page" %}{% endif %}
   <table class="small" style="margin-top:.75rem">
-    <thead><tr><th>#</th><th>Class</th><th>Conf</th><th title="Of the rotated box">Size{% if has_size %} (m){% else %} (px){% endif %}</th><th title="Rotation of the box. A box has no front, so 30° and 210° look the same.">Rotation</th>{% if has_geo %}<th>Latitude, longitude</th>{% endif %}<th></th></tr></thead>
+    <thead><tr>{% if can_edit %}<th></th>{% endif %}<th>#</th><th>Class</th><th>Conf</th><th title="Of the rotated box">Size{% if has_size %} (m){% else %} (px){% endif %}</th><th title="Rotation of the box. A box has no front, so 30° and 210° look the same.">Rotation</th>{% if has_geo %}<th>Latitude, longitude</th>{% endif %}<th>Tags</th><th></th></tr></thead>
     <tbody>
     {% for d in page.object_list %}
       <tr data-row="{{ d.id }}">
+        {% if can_edit %}<td><input type="checkbox" data-tag-pick="{{ d.id }}" data-tag-kind="detection" aria-label="Tick object {{ d.id }}"></td>{% endif %}
         <td class="muted">{{ d.id }}</td>
         <td>{{ d.class_name }}</td>
         <td>{{ d.conf|floatformat:2 }}</td>
         <td>{% if d.length_m is not None %}{{ d.length_m|floatformat:1 }} × {{ d.width_m|floatformat:1 }}{% else %}{{ d.len_px|floatformat:0 }} × {{ d.wid_px|floatformat:0 }}{% endif %}</td>
         <td>{% if d.angle is not None %}{{ d.angle|floatformat:0 }}°{% endif %}</td>
         {% if has_geo %}<td class="mono">{% if d.lat is not None %}{{ d.lat|floatformat:6 }}, {{ d.lon|floatformat:6 }}{% endif %}</td>{% endif %}
+        <td>{% include "projects/_tags.html" with kind="detection" obj=d project=job.project compact=True %}</td>
         <td><a href="#" data-zoom-to="{{ d.id }}">Show</a></td>
       </tr>
     {% endfor %}
@@ -150,6 +155,8 @@
 </div>
 {% endif %}
 
+{% include "jobs/_run_meta.html" %}
+{% include "projects/_tag_datalist.html" with project=job.project %}
 {% if can_edit and not job.is_active %}
 <form method="post" action="{% url 'jobs:delete' job.pk %}" onsubmit="return confirm('Delete this run and its results?');">{% csrf_token %}
   <button class="danger small">Delete this run</button>

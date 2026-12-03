@@ -355,3 +355,29 @@ def run_satellite(self, job_id: str):
         model_task=t.task, warnings=res.warnings, seconds=res.seconds, crops=n_crops,
     )
     _finish(job, Job.DONE, progress=1.0, message="Done", result=result)
+
+
+@shared_task(bind=True, name="jobs.run_export", acks_late=True)
+def run_export(self, job_id: str):
+    from .export import Cancelled, build_export  # no cv2/torch needed: exports only copy and describe files
+    from .models import Job
+
+    job = Job.objects.select_related("project", "created_by").get(pk=job_id)
+    if job.status != Job.QUEUED:
+        return
+    Job.objects.filter(pk=job.pk).update(status=Job.RUNNING, started_at=timezone.now(), message="Collecting",
+                                         progress=0.0, device="")
+    progress, cancelled = _hooks(job)
+    shutil.rmtree(job.output_dir, ignore_errors=True)
+    try:
+        result = build_export(job, progress, cancelled)
+    except Cancelled:
+        shutil.rmtree(job.output_dir, ignore_errors=True)
+        _finish(job, Job.CANCELLED, message="Cancelled")
+        return
+    except Exception as exc:
+        log.exception("Export job %s failed", job_id)
+        shutil.rmtree(job.output_dir, ignore_errors=True)
+        _finish(job, Job.FAILED, error=f"{exc.__class__.__name__}: {exc}"[:4000], message="Failed")
+        return
+    _finish(job, Job.DONE, progress=1.0, message="Done", result=result)

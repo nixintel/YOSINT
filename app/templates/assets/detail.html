@@ -156,7 +156,9 @@
     <details style="margin-top:1rem"><summary>Raw metadata</summary><pre>{{ asset.metadata|pprint }}</pre></details>
   </div>
   <div class="panel" style="flex:1;min-width:300px">
-    <h2 style="margin-top:0">Notes</h2>
+    <h2 style="margin-top:0">Tags &amp; notes</h2>
+    {% include "projects/_tags.html" with kind="asset" obj=asset project=asset.project %}
+    {% include "projects/_tag_datalist.html" with project=asset.project %}
     {% if can_edit %}
     <form method="post" class="form-grid">{% csrf_token %}{{ form.notes }}<p><button type="submit">Save notes</button></p></form>
     <form method="post" action="{% url 'assets:delete' asset.pk %}" onsubmit="return confirm('Delete this file and all its analysis runs?');">{% csrf_token %}<button class="danger small">Delete file</button></form>

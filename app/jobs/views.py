@@ -23,7 +23,7 @@ from .schemas import TimelineParams, errors_text
 from .services import JobRejected, cancel_job, create_detect_job, create_keyframe_job, create_panorama_job
 from .timeline import compute_and_store_timeline, timeline_payload
 
-OUTPUT_KEYS = {"annotated", "view"}
+OUTPUT_KEYS = {"annotated", "view", "export"}
 
 
 @login_required
@@ -68,6 +68,10 @@ def job_detail(request, pk):
         return satellite_detail(request, job)
     if job.type == Job.KEYFRAMES:
         return keyframes_detail(request, job)
+    if job.type == Job.EXPORT:
+        return render(request, "jobs/detail_export.html", {
+            "job": job, "can_edit": job.project.can_edit(request.user),
+            "params_json": json.dumps(job.params, indent=2)})
     dets = job.detections.all()
     cls = request.GET.get("class")
     if cls:
@@ -83,6 +87,15 @@ def job_detail(request, pk):
         ctx["tl_params"] = TimelineParams(**tl.get("params", {}))
         ctx["objects_by_class"] = {c["name"]: c.get("objects") for c in tl.get("classes", [])}
         ctx["timeline_data"] = timeline_payload(job, lambda k: reverse("jobs:thumb", args=[job.pk, k]))
+        # keyframes of the same video, pinned on the timeline (latest finished keyframes run)
+        kf_job = (Job.objects.filter(asset=job.asset, type=Job.KEYFRAMES, status=Job.DONE)
+                  .order_by("-finished_at").first())
+        if kf_job:
+            ctx["kf_job"] = kf_job
+            ctx["timeline_data"]["keyframes"] = [
+                {"n": k.number, "t": k.t_s, "classes": k.classes,
+                 "thumb": reverse("jobs:file", args=[kf_job.pk, k.annotated or k.image])}
+                for k in kf_job.keyframes.all()[:2000]]
     return render(request, "jobs/detail.html", ctx)
 
 
@@ -95,6 +108,9 @@ def job_output(request, pk, key):
     path = job.output_dir / Path(name).name
     if not path.is_file():
         raise Http404
+    if job.type == Job.EXPORT:  # always a download, dated so several exports don't overwrite each other
+        return serve_file(request, path, content_type="application/zip",
+                          download_name=f"{path.stem}_{job.created_at:%Y%m%d-%H%M}.zip")
     download = f"{Path(job.asset.original_name).stem}_{key}{path.suffix}" if request.GET.get("download") else None
     return serve_file(request, path, download_name=download)
 
@@ -158,8 +174,8 @@ def job_delete(request, pk):
         messages.error(request, "The job was still running; it has been cancelled. Delete it once it stops.")
         return redirect("jobs:detail", pk=job.pk)
     job.delete()
-    messages.success(request, "Job deleted.")
-    return redirect("assets:detail", pk=asset_pk) if asset_pk else redirect("projects:list")
+    messages.success(request, "Export deleted." if job.type == Job.EXPORT else "Job deleted.")
+    return redirect("assets:detail", pk=asset_pk) if asset_pk else redirect("projects:detail", pk=job.project_id)
 
 
 @login_required
@@ -205,13 +221,12 @@ def timeline_export(request, pk, fmt):
     if fmt == "csv":
         resp = HttpResponse(content_type="text/csv")
         resp["Content-Disposition"] = f'attachment; filename="{stem}.csv"'
+        from .timeline import TIMELINE_CSV_HEADER, timeline_csv_row
+
         w = csv.writer(resp)
-        w.writerow(["object_id", "class", "start_s", "end_s", "visible_s", "max_conf", "detections",
-                    "raw_track_ids", "segments"])
+        w.writerow(TIMELINE_CSV_HEADER)
         for o in objs:
-            w.writerow([o.object_id, o.class_name, o.start_t, o.end_t, o.duration_s, o.max_conf, o.n_detections,
-                        " ".join(map(str, o.raw_track_ids)),
-                        " ".join(f"{s:.2f}-{e:.2f}" for s, e in o.segments)])
+            w.writerow(timeline_csv_row(o))
         return resp
     if fmt == "json":
         payload = {
@@ -230,14 +245,14 @@ def timeline_export(request, pk, fmt):
 
 
 def keyframes_detail(request, job):
-    kfs = job.keyframes.all()
+    kfs = job.keyframes.prefetch_related("tags")
     cls = request.GET.get("class")
     if cls:
         kfs = kfs.filter(classes__contains=[cls])
     page = Paginator(kfs, 48).get_page(request.GET.get("page"))
     groups, singles = [], []
     if job.result.get("n_groups"):
-        for g in job.crop_groups.select_related("cover").prefetch_related("crops__keyframe"):
+        for g in job.crop_groups.select_related("cover").prefetch_related("crops__keyframe", "tags"):
             crops = sorted(g.crops.all(), key=lambda c: c.keyframe.t_s)
             if g.size > 1:
                 groups.append({"g": g, "crops": crops[:24]})
@@ -533,7 +548,7 @@ SAT_DETECTION_PAGE = 100
 
 
 def satellite_detail(request, job):
-    dets = job.detections.all().order_by("-conf")
+    dets = job.detections.prefetch_related("tags").order_by("-conf")
     cls = request.GET.get("class")
     if cls:
         dets = dets.filter(class_name=cls)

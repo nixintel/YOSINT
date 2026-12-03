@@ -45,3 +45,27 @@ class ProjectMember(models.Model):
 
     def __str__(self):
         return f"{self.user} ({self.role}) in {self.project}"
+
+
+TAG_MAX = 64
+
+
+def clean_tag_name(name: str) -> str:
+    """Tags are short free text: whitespace collapsed, at most TAG_MAX characters, case kept."""
+    return " ".join(str(name).split())[:TAG_MAX]
+
+
+class Tag(models.Model):
+    """A label that belongs to one project. Names are unique per project, ignoring case."""
+
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="tags")
+    name = models.CharField(max_length=TAG_MAX)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [models.UniqueConstraint(models.functions.Lower("name"), "project",
+                                               name="uniq_project_tag_ci")]
+
+    def __str__(self):
+        return self.name

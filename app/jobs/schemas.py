@@ -274,3 +274,21 @@ def satellite_defaults() -> SatelliteParams:
         return SatelliteParams(**stored)
     except ValidationError:
         return SatelliteParams()
+
+
+class ExportParams(BaseModel):
+    """What goes into a project export ZIP."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    include_originals: bool = Field(True, description="The uploaded files themselves (re-hashed on export).")
+    include_runs: bool = Field(True, description="Finished analysis runs: settings, detections, timelines.")
+    include_media: bool = Field(True, description="Annotated images/videos, keyframes, cut-outs and panoramas.")
+    include_labels: bool = Field(True, description="YOLO-format label files, ready for training.")
+    tag: str = Field("", max_length=64, description="Only files and runs with this tag (a run also counts if its "
+                                                    "file has the tag). Empty = everything.")
+
+    @field_validator("tag", mode="after")
+    @classmethod
+    def _tag(cls, v):
+        return " ".join(v.split())

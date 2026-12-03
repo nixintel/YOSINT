@@ -126,6 +126,24 @@ class TimelineWebTests(TestCase):
         self.assertContains(r, "Rebuild timeline")
         self.assertEqual(r.context["timeline_data"]["objects"][0]["tracks"], [1, 7])
 
+    def test_keyframes_of_the_same_video_are_pinned(self):
+        from jobs.models import Keyframe
+
+        self.client.force_login(self.alice)
+        r = self.client.get(self.url)
+        self.assertNotIn("keyframes", r.context["timeline_data"])
+        self.assertContains(r, "to pin its keyframes here")
+        kjob = Job.objects.create(project=self.project, asset=self.asset, type="keyframes", status="done",
+                                  params={}, result={"n_keyframes": 2})
+        for n, t in ((1, 0.5), (2, 3.0)):
+            Keyframe.objects.create(job=kjob, number=n, frame_idx=int(t * 10), t_s=t,
+                                    image=f"keyframes/kf{n:04d}.jpg", classes=["person"])
+        r = self.client.get(self.url)
+        kfs = r.context["timeline_data"]["keyframes"]
+        self.assertEqual([(k["n"], k["t"]) for k in kfs], [(1, 0.5), (2, 3.0)])
+        self.assertIn(f"/jobs/{kjob.pk}/file/keyframes/kf0001.jpg", kfs[0]["thumb"])
+        self.assertContains(r, "2 keyframes from")
+
     def test_rebuild_with_different_settings(self):
         self.client.force_login(self.alice)
         r = self.client.post(reverse("jobs:timeline", args=[self.job.pk]),

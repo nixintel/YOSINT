@@ -1,0 +1,7 @@
+{# Tag chips for one object. Context: kind, obj (with .tags), project, can_edit; optional compact (no input) #}
+<div class="tagbox{% if compact %} compact{% endif %}" data-tagbox data-kind="{{ kind }}" data-id="{{ obj.pk }}"
+     data-url="{% url 'projects:tags-apply' project.pk %}" data-search="{% url 'search' %}?project={{ project.pk }}&amp;tag="
+     {% if can_edit %}data-editable{% endif %}>
+  {% for t in obj.tags.all %}<span class="tag"><a href="{% url 'search' %}?project={{ project.pk }}&amp;tag={{ t.name|urlencode }}" title="Find everything tagged {{ t.name }}">{{ t.name }}</a>{% if can_edit %}<button type="button" class="tag-x" data-untag="{{ t.name }}" aria-label="Remove tag {{ t.name }}">×</button>{% endif %}</span>{% endfor %}
+  {% if can_edit and not compact %}<input class="tag-input" data-tag-input list="project-tags" placeholder="+ add tag" aria-label="Add a tag (Enter to add)" maxlength="64">{% endif %}
+</div>

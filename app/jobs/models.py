@@ -15,8 +15,9 @@ class Job(models.Model):
     KEYFRAMES = "keyframes"
     PANORAMA = "panorama"
     SATELLITE = "satellite"
+    EXPORT = "export"
     TYPES = [(DETECT, "Object detection"), (KEYFRAMES, "Keyframe extraction"), (PANORAMA, "Panorama"),
-             (SATELLITE, "Satellite / large image")]
+             (SATELLITE, "Satellite / large image"), (EXPORT, "Project export")]
 
     QUEUED, RUNNING, CANCELLING = "queued", "running", "cancelling"
     DONE, FAILED, CANCELLED = "done", "failed", "cancelled"
@@ -40,6 +41,8 @@ class Job(models.Model):
     celery_id = models.CharField(max_length=64, blank=True)
     batch = models.UUIDField(null=True, blank=True, db_index=True,
                              help_text="Runs started together on several images share this id.")
+    notes = models.TextField(blank=True)
+    tags = models.ManyToManyField("projects.Tag", blank=True, related_name="jobs")
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
@@ -90,6 +93,7 @@ class Detection(models.Model):
     geo_polygon = models.JSONField(null=True, blank=True, help_text="4 corners [[lon, lat], ...] (WGS84).")
     length_m = models.FloatField(null=True, blank=True)
     width_m = models.FloatField(null=True, blank=True)
+    tags = models.ManyToManyField("projects.Tag", blank=True, related_name="detections")
 
     class Meta:
         ordering = ["frame_idx", "id"]
@@ -137,6 +141,7 @@ class Keyframe(models.Model):
     classes = models.JSONField(default=list, help_text="Class names visible in this keyframe.")
     n_detections = models.PositiveIntegerField(default=0)
     notes = models.TextField(blank=True)
+    tags = models.ManyToManyField("projects.Tag", blank=True, related_name="keyframes")
 
     class Meta:
         ordering = ["number"]
@@ -156,6 +161,7 @@ class CropGroup(models.Model):
     cover = models.ForeignKey("Crop", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     label = models.CharField(max_length=200, blank=True)
     notes = models.TextField(blank=True)
+    tags = models.ManyToManyField("projects.Tag", blank=True, related_name="crop_groups")
 
     class Meta:
         ordering = ["number"]

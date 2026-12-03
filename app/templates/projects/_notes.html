@@ -1,0 +1,9 @@
+{# Notes on one object. Context: kind, obj, project, can_edit #}
+{% if can_edit %}
+<form method="post" action="{% url 'projects:notes' project.pk %}" class="notes" data-notes>
+  {% csrf_token %}<input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="id" value="{{ obj.pk }}">
+  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+  <textarea name="notes" rows="3" placeholder="Notes: what this shows, sources, doubts…" aria-label="Notes">{{ obj.notes }}</textarea>
+  <div class="row small"><button type="submit" class="small">Save notes</button><span class="muted" data-notes-msg></span></div>
+</form>
+{% else %}<p class="small">{{ obj.notes|default:"No notes."|linebreaksbr }}</p>{% endif %}

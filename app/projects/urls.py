@@ -11,4 +11,9 @@ urlpatterns = [
     path("<uuid:pk>/delete/", views.project_delete, name="delete"),
     path("<uuid:pk>/members/add/", views.member_add, name="member-add"),
     path("<uuid:pk>/members/<int:member_id>/remove/", views.member_remove, name="member-remove"),
+    path("<uuid:pk>/tags/apply/", views.tags_apply, name="tags-apply"),
+    path("<uuid:pk>/notes/", views.notes_save, name="notes"),
+    path("<uuid:pk>/tags/<int:tag_id>/rename/", views.tag_rename, name="tag-rename"),
+    path("<uuid:pk>/tags/<int:tag_id>/delete/", views.tag_delete, name="tag-delete"),
+    path("<uuid:pk>/export/", views.export_create, name="export"),
 ]

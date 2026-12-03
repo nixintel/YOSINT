@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% load static humanize %}
+{% block title %}Export · {{ job.project.name }}{% endblock %}
+{% block content %}
+<p class="small"><a href="{% url 'projects:detail' job.project_id %}#export">← {{ job.project.name }}</a></p>
+<div class="row">
+  <h1>Project export</h1>
+  <span class="badge st-{{ job.status }}">{{ job.get_status_display }}</span>
+  <span class="spacer"></span>
+  {% if can_edit and job.is_active %}
+    <form method="post" action="{% url 'jobs:cancel' job.pk %}">{% csrf_token %}<button class="danger">Cancel</button></form>
+  {% endif %}
+  {% if job.status == 'done' %}<a class="btn primary download" href="{% url 'jobs:output' job.pk 'export' %}">⬇ Download ZIP · {{ job.result.size_bytes|filesizeformat }}</a>{% endif %}
+</div>
+
+{% if job.is_active %}
+<div class="panel" id="job-live" data-url="/api/jobs/{{ job.pk }}">
+  <div class="row"><span data-msg>{{ job.message|default:job.get_status_display }}</span><span class="spacer"></span><span data-pct>{% widthratio job.progress 1 100 %}%</span></div>
+  <div class="progress" style="margin-top:.5rem"><div style="width:{% widthratio job.progress 1 100 %}%"></div></div>
+  {% if job.status == 'queued' %}<p class="small muted">Waiting for a free worker. Exports queue behind analysis runs.</p>{% endif %}
+</div>
+{% elif job.status == 'failed' %}
+<div class="panel"><p class="badge err">Failed</p><pre>{{ job.error }}</pre></div>
+{% endif %}
+
+<div class="row" style="align-items:flex-start">
+  <div class="panel" style="flex:2;min-width:320px">
+    <h2 style="margin-top:0">Contents</h2>
+    <dl class="kv">
+      <dt>Scope</dt><dd>{% if job.params.tag %}files and runs tagged <span class="tag">{{ job.params.tag }}</span>{% else %}the whole project{% endif %}</dd>
+      <dt>Includes</dt><dd>{% if job.params.include_originals %}original files{% endif %}{% if job.params.include_originals and job.params.include_runs %}, {% endif %}{% if job.params.include_runs %}analysis runs{% if job.params.include_media %} with result media{% endif %}{% if job.params.include_labels %} and YOLO labels{% endif %}{% endif %}</dd>
+      {% if job.status == 'done' %}
+      <dt>Files</dt><dd>{{ job.result.n_files|intcomma }}</dd>
+      <dt>Runs</dt><dd>{{ job.result.n_runs|intcomma }}{% for t, n in job.result.runs_by_type.items %}{% if forloop.first %} ({% endif %}{{ n }} {{ t }}{% if forloop.last %}){% else %}, {% endif %}{% endfor %}</dd>
+      <dt>Entries in the ZIP</dt><dd>{{ job.result.n_entries|intcomma }}</dd>
+      <dt>Integrity</dt><dd>{% if job.result.unverified %}<span class="badge err">changed or missing</span> {{ job.result.unverified|join:", " }}: the file's hash no longer matches the one taken at upload. See manifest.json.{% elif job.params.include_originals and job.result.n_files %}<span class="badge ok">all {{ job.result.n_files }} file{{ job.result.n_files|pluralize }} match their upload hash</span>{% else %}<span class="muted">no originals included</span>{% endif %}</dd>
+      {% endif %}
+    </dl>
+  </div>
+  <div class="panel" style="flex:1;min-width:260px">
+    <dl class="kv small">
+      <dt>Requested by</dt><dd>{{ job.created_by.username|default:"?" }}</dd>
+      <dt>Started</dt><dd>{{ job.created_at|date:"Y-m-d H:i" }}</dd>
+      {% if job.duration_s %}<dt>Took</dt><dd>{{ job.duration_s|floatformat:1 }} s</dd>{% endif %}
+    </dl>
+    <details style="margin-top:.5rem"><summary>Options (JSON)</summary><pre>{{ params_json }}</pre></details>
+  </div>
+</div>
+<div class="panel small">
+  <h2 style="margin-top:0">What's inside</h2>
+  <ul>
+    <li><span class="mono">manifest.json</span>: who exported what and when; every file's hash at upload and at export; every run's model (with hash), exact settings, device and times; tags and notes; and the SHA-256 of every other file in the ZIP.</li>
+    <li><span class="mono">files/</span>: the uploaded files under their original names, with <span class="mono">files.csv</span>.</li>
+    <li><span class="mono">runs/&lt;date&gt;_&lt;type&gt;_&lt;file&gt;_&lt;id&gt;/</span>: one folder per run, with <span class="mono">run.json</span>, detections, timelines, keyframes, cut-outs, panoramas, GeoJSON and YOLO <span class="mono">labels/</span>.</li>
+    <li><span class="mono">README.txt</span> explains the layout for whoever receives the ZIP.</li>
+  </ul>
+</div>
+{% if can_edit and not job.is_active %}
+<form method="post" action="{% url 'jobs:delete' job.pk %}" onsubmit="return confirm('Delete this export? The project is not affected.');">{% csrf_token %}
+  <button class="danger small">Delete this export</button>
+</form>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/job.js' %}"></script>{% endblock %}

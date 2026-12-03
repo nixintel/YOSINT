@@ -138,3 +138,17 @@ def eta_seconds(asset, params, bench_fps: float | None, stride_attr: str = "vid_
     stride = max(getattr(params, stride_attr, 1) or 1, 1)
     frames = 1 if asset.kind == "image" else (asset.frame_count or 0) / stride
     return frames / max(fps, 0.1)
+
+
+def create_export_job(user, project, params) -> Job:
+    """A ZIP of the project (or the part with one tag). Anyone who can open the project can export it."""
+    if not project.role_for(user):
+        raise PermissionDenied
+    if params.tag and not project.tags.filter(name__iexact=params.tag).exists():
+        raise JobRejected(f"The project has no tag called '{params.tag}'.")
+    if not (params.include_originals or params.include_runs):
+        raise JobRejected("Choose the original files, the analysis runs, or both.")
+    job = Job.objects.create(project=project, type=Job.EXPORT, created_by=user, params=params.model_dump(mode="json"))
+    from .tasks import run_export
+
+    return _enqueue(job, run_export)
