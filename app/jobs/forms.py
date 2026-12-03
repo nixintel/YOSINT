@@ -14,3 +14,15 @@ def detect_params_from_post(post) -> DetectParams:
         "tracker": post.get("tracker") or "bytetrack",
     }
     return DetectParams(**data)
+
+
+def timeline_params_from_post(post):
+    from .schemas import TimelineParams
+
+    return TimelineParams(
+        merge_gap_s=post.get("merge_gap_s") or 0,
+        min_duration_s=post.get("min_duration_s") or 0,
+        stitch=post.get("stitch") in ("on", "1", "true", "True"),
+        stitch_gap_s=post.get("stitch_gap_s") or 0,
+        stitch_dist=post.get("stitch_dist") or 0,
+    )

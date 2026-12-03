@@ -71,5 +71,25 @@ def run_detect(self, job_id: str):
     result = vd.summarise(res.detections, tracked=params.track)
     result.update(outputs=res.outputs, frames_total=res.frames_total, frames_processed=res.frames_processed,
                   seconds=res.seconds, fps_processed=res.fps_processed)
+
+    if asset.is_video and res.detections:
+        from vision.crops import extract_video_thumbs
+        from vision.timeline import best_detections_per_track
+
+        from .schemas import timeline_defaults
+        from .timeline import compute_and_store_timeline
+
+        Job.objects.filter(pk=job.pk).update(message="Building timeline")
+        try:
+            result["thumbs"] = extract_video_thumbs(src, best_detections_per_track(res.detections),
+                                                    job.output_dir / "thumbs")
+        except Exception:  # thumbnails are nice-to-have; never fail the job over them
+            log.exception("Thumbnail extraction failed for job %s", job_id)
+            result["thumbs"] = {}
+        Job.objects.filter(pk=job.pk).update(result=result)
+        compute_and_store_timeline(job, timeline_defaults(), dets=res.detections)
+        job.refresh_from_db(fields=["result"])
+        result = job.result
+
     Job.objects.filter(pk=job.pk).update(status=Job.DONE, progress=1.0, message="Done", result=result,
                                          finished_at=timezone.now())

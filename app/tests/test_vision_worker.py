@@ -91,6 +91,12 @@ class DetectionEndToEndTests(TestCase):
                                 "stream=codec_name", "-of", "csv=p=0", str(video)],
                                capture_output=True, text=True).stdout.strip()
         self.assertEqual(codec, "h264", "browser-playable output expected")
+        tl = job.result.get("timeline")
+        self.assertTrue(tl and tl["n_objects"] > 0, "video jobs get a timeline")
+        self.assertTrue(job.tracked_objects.exists())
+        self.assertTrue(job.result.get("thumbs"), "thumbnails cut for tracks")
+        key = next(iter(job.result["thumbs"]))
+        self.assertTrue((job.output_dir / "thumbs" / f"{key}.jpg").is_file())
 
     def test_deleting_job_removes_outputs(self):
         asset = self.ingest("bus.jpg", self.bus.read_bytes())

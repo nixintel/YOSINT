@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static humanize %}
+{% load static humanize yosint %}
 {% block title %}Detection · {{ job.asset.original_name }}{% endblock %}
 {% block content %}
 <p class="small"><a href="{% url 'projects:detail' job.project_id %}">{{ job.project.name }}</a> /
@@ -45,13 +45,13 @@
       <h2 style="margin-top:0">Found</h2>
       {% if job.result.classes %}
       <table>
-        <thead><tr><th>Class</th><th>Detections</th>{% if job.asset.is_video and job.params.track %}<th title="Distinct track IDs">Distinct objects</th>{% endif %}<th>Best conf</th>{% if job.asset.is_video %}<th>First / last seen</th>{% endif %}</tr></thead>
+        <thead><tr><th>Class</th><th>Detections</th>{% if job.asset.is_video and job.params.track %}<th title="After joining split tracks and hiding short glimpses; see Timeline settings">Distinct objects (est.)</th>{% endif %}<th>Best conf</th>{% if job.asset.is_video %}<th>First / last seen</th>{% endif %}</tr></thead>
         <tbody>
         {% for c in job.result.classes %}
           <tr>
             <td><a href="?class={{ c.class_name|urlencode }}">{{ c.class_name }}</a></td>
             <td>{{ c.detections|intcomma }}</td>
-            {% if job.asset.is_video and job.params.track %}<td>{{ c.objects|default:"—" }}</td>{% endif %}
+            {% if job.asset.is_video and job.params.track %}<td>{% with n=objects_by_class|get_item:c.class_name %}{{ n|default_if_none:"—" }}{% endwith %}</td>{% endif %}
             <td>{{ c.max_conf }}</td>
             {% if job.asset.is_video %}<td class="small"><a href="#" data-seek="{{ c.first_t }}">{{ c.first_t|floatformat:1 }} s</a> – <a href="#" data-seek="{{ c.last_t }}">{{ c.last_t|floatformat:1 }} s</a></td>{% endif %}
           </tr>
@@ -78,6 +78,41 @@
       <details style="margin-top:.75rem"><summary>Exact settings (JSON)</summary><pre>{{ params_json }}</pre></details>
     </div>
   </div>
+
+  {% if timeline %}
+  <div class="panel" id="timeline-panel">
+    <div class="row">
+      <h2 style="margin:0" id="timeline-heading">Timeline</h2>
+      <span class="small muted">{{ timeline.n_objects }} object{{ timeline.n_objects|pluralize }}{% if not timeline.tracked %} (tracking was off, so one row per class){% endif %}</span>
+      <span class="spacer"></span>
+      <a class="btn small" href="{% url 'jobs:timeline-export' job.pk 'csv' %}">Timeline CSV</a>
+      <a class="btn small" href="{% url 'jobs:timeline-export' job.pk 'json' %}">JSON</a>
+    </div>
+    <div id="timeline" class="tl-wrap" aria-labelledby="timeline-heading">
+      <div class="tl-legend" data-legend role="group" aria-label="Classes (click to show or hide)"></div>
+      <div data-lanes></div>
+      <div data-chart></div>
+      <div class="tl-tip" data-tip hidden></div>
+      <details class="tl-table-wrap">
+        <summary>Objects table</summary>
+        <table class="small" data-table>
+          <thead><tr><th></th><th>ID</th><th>Class</th><th>Seen</th><th>Visible</th><th>Best conf</th><th>Detections</th><th>Tracker IDs</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </details>
+    </div>
+    {% if can_edit %}
+    <details class="tl-settings">
+      <summary>Timeline settings</summary>
+      <form method="post" action="{% url 'jobs:timeline' job.pk %}">{% csrf_token %}
+        {% include "jobs/_timeline_fields.html" %}
+        <p><button class="primary" type="submit">Rebuild timeline</button> <span class="small muted">Instant; detection is not run again.</span></p>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+  {{ timeline_data|json_script:"timeline-data" }}
+  {% endif %}
 
   <div class="panel">
     <div class="row"><h2 style="margin:0">Detections{% if cls %}: {{ cls }} <a class="small" href="?">(show all)</a>{% endif %}</h2>
@@ -110,4 +145,8 @@
 </form>
 {% endif %}
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/job.js' %}"></script>{% endblock %}
+{% block scripts %}
+<script src="{% static 'js/job.js' %}"></script>
+{% if timeline %}<script src="{% static 'js/range-input.js' %}"></script>
+<script src="{% static 'js/timeline.js' %}"></script>{% endif %}
+{% endblock %}

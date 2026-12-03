@@ -48,3 +48,28 @@ def detect_defaults() -> DetectParams:
 
 def errors_text(exc: ValidationError) -> str:
     return "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors())
+
+
+class TimelineParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    merge_gap_s: float = Field(1.0, ge=0, le=30, description="Gaps shorter than this (s) count as still visible.")
+    min_duration_s: float = Field(0.5, ge=0, le=60, description="Hide objects visible for less than this (s).")
+    stitch: bool = Field(True, description="Join tracks that the tracker split (e.g. after occlusion).")
+    stitch_gap_s: float = Field(1.5, ge=0, le=30, description="Max time between two tracks to join them (s).")
+    stitch_dist: float = Field(0.10, ge=0, le=1, description="Max jump between tracks, as a fraction of the frame diagonal.")
+
+    @field_validator("merge_gap_s", "min_duration_s", "stitch_gap_s", "stitch_dist", mode="after")
+    @classmethod
+    def _round(cls, v):
+        return round2(v)
+
+
+def timeline_defaults() -> TimelineParams:
+    from sitesettings.models import SiteSettings
+
+    stored = (SiteSettings.load().job_defaults or {}).get("timeline", {})
+    try:
+        return TimelineParams(**stored)
+    except ValidationError:
+        return TimelineParams()

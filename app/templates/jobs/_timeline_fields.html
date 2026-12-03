@@ -1,0 +1,38 @@
+{# Timeline settings. Context: tl_params #}
+<div class="fieldset">
+  <div>
+    <label for="f-merge">Join gaps shorter than (s)</label>
+    <div class="range-input" data-decimals="1">
+      <input type="range" min="0" max="10" step="0.1" value="{{ tl_params.merge_gap_s }}" aria-label="Merge gap slider">
+      <input id="f-merge" type="number" name="merge_gap_s" min="0" max="30" step="0.1" value="{{ tl_params.merge_gap_s }}">
+    </div>
+    <p class="hint">If an object disappears for less than this (blocked from view, missed detection), it counts as still visible.</p>
+  </div>
+  <div>
+    <label for="f-mindur">Hide objects seen for less than (s)</label>
+    <div class="range-input" data-decimals="1">
+      <input type="range" min="0" max="10" step="0.1" value="{{ tl_params.min_duration_s }}" aria-label="Minimum duration slider">
+      <input id="f-mindur" type="number" name="min_duration_s" min="0" max="60" step="0.1" value="{{ tl_params.min_duration_s }}">
+    </div>
+    <p class="hint">Removes flicker and one-off false detections.</p>
+  </div>
+  <div>
+    <label><input type="checkbox" name="stitch" {% if tl_params.stitch %}checked{% endif %}> Join tracks the tracker split</label>
+    <p class="hint">Trackers often give an object a new ID after it's hidden. With this on, a new track of the same class that starts near where an old one ended counts as the same object.</p>
+  </div>
+  <div>
+    <label for="f-sgap">…if it reappears within (s)</label>
+    <div class="range-input" data-decimals="1">
+      <input type="range" min="0" max="10" step="0.1" value="{{ tl_params.stitch_gap_s }}" aria-label="Stitch time slider">
+      <input id="f-sgap" type="number" name="stitch_gap_s" min="0" max="30" step="0.1" value="{{ tl_params.stitch_gap_s }}">
+    </div>
+  </div>
+  <div>
+    <label for="f-sdist">…and within this distance (fraction of the frame)</label>
+    <div class="range-input" data-decimals="2">
+      <input type="range" min="0" max="1" step="0.01" value="{{ tl_params.stitch_dist }}" aria-label="Stitch distance slider">
+      <input id="f-sdist" type="number" name="stitch_dist" min="0" max="1" step="0.01" value="{{ tl_params.stitch_dist }}">
+    </div>
+    <p class="hint">0.10 = within 10% of the frame's diagonal of where it was last seen.</p>
+  </div>
+</div>

@@ -82,3 +82,27 @@ select[multiple] { min-height: 8rem; }
 .badge.st-failed { color: var(--err); border-color: var(--err); }
 .badge.st-running, .badge.st-queued, .badge.st-cancelling { color: var(--warn); border-color: var(--warn); }
 .warn-box { border-left: 4px solid var(--warn); background: var(--panel-2); padding: .6rem 1rem; border-radius: 6px; font-size: .9rem; }
+/* timeline */
+.tl-wrap { position: relative; margin-top: .75rem; }
+.tl-wrap svg { display: block; overflow: visible; }
+.tl-legend { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .5rem; }
+.tl-key { display: inline-flex; align-items: center; gap: .4rem; padding: .15rem .6rem; font-size: .85rem; border-radius: 999px; color: var(--text); }
+.tl-key.off { opacity: .45; text-decoration: line-through; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: .35rem; vertical-align: -1px; }
+.tl-key .sw { margin-right: 0; }
+.tl-grid line { stroke: #2a3039; stroke-width: 1; }
+.tl-axis { stroke: #474d57; stroke-width: 1; }
+.tl-sep { stroke: #2a3039; stroke-width: 1; }
+.tl-tick { fill: #9c9c9c; font-size: 11px; font-variant-numeric: tabular-nums; }
+.tl-lane { fill: var(--text); font-size: 12px; }
+.tl-direct { fill: var(--text); }
+.tl-playhead { stroke: #efefef; stroke-width: 1.5; pointer-events: none; }
+.tl-cross { stroke: #9c9c9c; stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+.tl-hit { cursor: pointer; }
+.tl-obj:hover rect:not(.tl-hit) { filter: brightness(1.25); }
+.tl-tip { position: absolute; z-index: 5; pointer-events: none; background: #0b0d10; border: 1px solid var(--border); border-radius: 6px; padding: .5rem .65rem; font-size: .8rem; line-height: 1.45; max-width: 280px; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
+.tl-tip img { display: block; max-width: 160px; max-height: 120px; border-radius: 4px; margin-bottom: .35rem; }
+.tl-val { font-variant-numeric: tabular-nums; font-weight: 600; }
+.tl-thumb { height: 40px; border-radius: 3px; display: block; }
+.tl-table-wrap, .tl-settings { margin-top: .75rem; }
+.tl-table-wrap table td { vertical-align: middle; }

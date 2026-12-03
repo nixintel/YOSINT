@@ -79,3 +79,33 @@ class Detection(models.Model):
     class Meta:
         ordering = ["frame_idx", "id"]
         indexes = [models.Index(fields=["job", "frame_idx"]), models.Index(fields=["job", "track_id"])]
+
+
+class TrackedObject(models.Model):
+    """One object on a video's timeline: one or more raw tracker IDs stitched together."""
+
+    job = models.ForeignKey(Job, on_delete=models.CASCADE, related_name="tracked_objects")
+    object_id = models.PositiveIntegerField(help_text="1-based, in order of first appearance.")
+    class_id = models.PositiveIntegerField()
+    class_name = models.CharField(max_length=100, db_index=True)
+    start_t = models.FloatField()
+    end_t = models.FloatField()
+    duration_s = models.FloatField(help_text="Total visible time (sum of segments).")
+    segments = models.JSONField(default=list, help_text="[[start, end], ...] visible intervals in seconds.")
+    max_conf = models.FloatField()
+    n_detections = models.PositiveIntegerField()
+    raw_track_ids = models.JSONField(default=list)
+    best = models.JSONField(default=dict, help_text="Best detection: track_id, frame_idx, t, bbox, conf.")
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["object_id"]
+        constraints = [models.UniqueConstraint(fields=["job", "object_id"], name="uniq_job_object")]
+
+    def __str__(self):
+        return f"#{self.object_id} {self.class_name}"
+
+    @property
+    def thumb_key(self) -> str:
+        tid = (self.best or {}).get("track_id")
+        return f"t{tid}" if tid is not None else f"c{self.class_id}"

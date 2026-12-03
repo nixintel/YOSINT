@@ -2,7 +2,12 @@
 
 A self-hosted web toolkit for OSINT image and video analysis with YOLO26. Many users can share one server, with logins and projects.
 
-> **Status:** Milestone 1 is done: deployment, logins, projects, upload checks and the system status page. The detection, keyframe, satellite and timeline features are next.
+> **Status:** Done so far:
+> - deployment, logins, projects and upload checks
+> - image/video object detection, with tracking and uploadable models
+> - an interactive timeline of the objects detected in a video
+>
+> Still to come: video keyframes, panoramas, satellite (OBB) analysis, tags and search, and project export.
 
 ## Quick start
 

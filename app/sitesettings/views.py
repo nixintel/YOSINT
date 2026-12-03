@@ -30,6 +30,19 @@ def edit(request):
             SiteSettings.load()
             messages.success(request, "Settings reset to factory defaults.")
             return redirect("sitesettings:edit")
+        if section == "timeline":
+            from jobs.forms import timeline_params_from_post
+            from jobs.schemas import errors_text
+
+            try:
+                tparams = timeline_params_from_post(request.POST)
+            except ValidationError as exc:
+                messages.error(request, f"Invalid timeline defaults: {errors_text(exc)}")
+                return redirect("sitesettings:edit")
+            obj.job_defaults = {**(obj.job_defaults or {}), "timeline": tparams.model_dump(mode="json")}
+            obj.save(update_fields=["job_defaults", "updated_at"])
+            messages.success(request, "Timeline defaults saved. They apply to new runs; existing timelines can be rebuilt from their job page.")
+            return redirect("sitesettings:edit")
         if section == "detect":
             from jobs.forms import detect_params_from_post
             from jobs.schemas import errors_text
@@ -48,4 +61,7 @@ def edit(request):
             form.save()
             messages.success(request, "Settings saved.")
             return redirect("sitesettings:edit")
-    return render(request, "sitesettings/form.html", {"form": form, **_detect_context()})
+    from jobs.schemas import timeline_defaults
+
+    return render(request, "sitesettings/form.html",
+                  {"form": form, "tl_params": timeline_defaults(), **_detect_context()})

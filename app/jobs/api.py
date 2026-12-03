@@ -8,7 +8,7 @@ from assets.access import get_asset
 from mlmodels.models import MLModel
 
 from .access import get_job
-from .schemas import DetectParams
+from .schemas import DetectParams, TimelineParams
 from .services import JobRejected, cancel_job, create_detect_job
 
 router = Router()
@@ -95,3 +95,31 @@ def job_cancel(request, job_id: UUID):
     cancel_job(job)
     job.refresh_from_db()
     return job
+
+
+@router.get("/jobs/{job_id}/timeline")
+def job_timeline(request, job_id: UUID):
+    """Objects on the video timeline (after stitching/merging) plus per-second counts per class."""
+    from django.urls import reverse
+
+    from .timeline import timeline_payload
+
+    job = get_job(request.user, job_id)
+    if not (job.result or {}).get("timeline"):
+        raise HttpError(404, "This job has no timeline (only finished video jobs do).")
+    data = timeline_payload(job, lambda k: reverse("jobs:thumb", args=[job.pk, k]))
+    data["params"] = job.result["timeline"].get("params")
+    return data
+
+
+@router.post("/jobs/{job_id}/timeline")
+def rebuild_timeline(request, job_id: UUID, params: TimelineParams):
+    """Rebuild the timeline with different merge/stitch settings (no re-detection needed)."""
+    from .models import Job
+    from .timeline import compute_and_store_timeline
+
+    job = get_job(request.user, job_id, write=True)
+    if job.status != Job.DONE or not (job.asset and job.asset.is_video):
+        raise HttpError(400, "Only finished video jobs have a timeline.")
+    tl = compute_and_store_timeline(job, params)
+    return {"n_objects": tl["n_objects"], "classes": tl["classes"], "params": tl["params"]}
