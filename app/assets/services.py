@@ -61,6 +61,8 @@ def ingest_upload(project, uploaded_file, user, limits: Limits | None = None) ->
                 frame_count=v.frame_count, metadata=v.metadata, uploaded_by=user,
             )
             shutil.move(str(tmp_path), dest)
+        if v.ext in ("tif", "tiff"):
+            _make_preview(asset, dest)
         project.save(update_fields=["updated_at"])
         return asset
     finally:
@@ -71,3 +73,25 @@ def delete_asset(asset: MediaAsset):
     path = Path(settings.MEDIA_ROOT) / asset.file.name
     asset.delete()
     path.unlink(missing_ok=True)
+    (Path(settings.MEDIA_ROOT) / asset.preview_rel).unlink(missing_ok=True)
+
+
+PREVIEW_EDGE = 2048
+
+
+def _make_preview(asset: MediaAsset, path: Path):
+    """Browsers cannot show TIFF: save a JPEG preview (long edge 2048 px). Never fails the upload."""
+    import logging
+
+    from PIL import Image
+
+    from vision import geo
+
+    try:
+        rgb = geo.read_rgb(path, None, PREVIEW_EDGE)
+        Image.fromarray(rgb).save(Path(settings.MEDIA_ROOT) / asset.preview_rel, "JPEG", quality=85)
+    except Exception:
+        logging.getLogger(__name__).exception("Preview failed for %s", asset.pk)
+        return
+    asset.metadata = {**(asset.metadata or {}), "preview": True}
+    asset.save(update_fields=["metadata"])

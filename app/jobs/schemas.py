@@ -219,3 +219,58 @@ WARP_CHOICES = [
     ("fisheye", "Fisheye"), ("stereographic", "Stereographic"), ("mercator", "Mercator"),
     ("transverseMercator", "Transverse Mercator (tall vertical pans)"), ("affine", "Affine (scans)"),
 ]
+
+
+SAT_IMGSZ_MAX = 2048
+
+
+class SatelliteParams(BaseModel):
+    """Tiled detection on a large image (satellite/aerial scene, big panorama). One run per image."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    model_id: UUID | None = Field(None, description="OBB or detection model; empty = yolo26n-obb.pt (DOTA classes).")
+    conf: float = Field(0.25, ge=0, le=1, description="Minimum confidence, 0-1.")
+    iou: float = Field(0.5, ge=0.1, le=0.95, description="Overlap at which two detections count as the same object.")
+    imgsz: int = Field(1024, ge=IMGSZ_MIN, le=SAT_IMGSZ_MAX, description="Inference size in px (multiple of 32).")
+    classes: list[int] = Field(default_factory=list, description="Class ids to keep; empty = all.")
+    tiling: bool = Field(True, description="Cut the image into overlapping tiles and detect at full resolution.")
+    tile_size: int = Field(1024, ge=256, le=4096, description="Tile edge in px (multiple of 32).")
+    tile_overlap: float = Field(0.2, ge=0, le=0.5, description="Fraction shared between neighbouring tiles.")
+    full_image_pass: bool = Field(True, description="Also detect on the whole image (finds very large objects).")
+    bands: list[int] = Field(default_factory=list, description="Raster bands for R,G,B (1-based); empty = 1,2,3.")
+    gsd_m: float = Field(0.0, ge=0, le=1000, description="Metres per pixel for files without georeferencing (0 = unknown).")
+
+    @field_validator("conf", "iou", "tile_overlap", mode="after")
+    @classmethod
+    def _r2(cls, v):
+        return round2(v)
+
+    @field_validator("gsd_m", mode="after")
+    @classmethod
+    def _gsd(cls, v):
+        return round(float(v), 4)
+
+    @field_validator("imgsz", "tile_size", mode="after")
+    @classmethod
+    def _snap(cls, v, info):
+        hi = SAT_IMGSZ_MAX if info.field_name == "imgsz" else 4096
+        lo = IMGSZ_MIN if info.field_name == "imgsz" else 256
+        return min(max(int(round(v / IMGSZ_STEP) * IMGSZ_STEP), lo), hi)
+
+    @field_validator("bands", mode="after")
+    @classmethod
+    def _bands(cls, v):
+        if v and (len(v) not in (1, 3) or any(b < 1 or b > 64 for b in v)):
+            raise ValueError("Bands: give one band (grey) or three (red, green, blue), numbered from 1.")
+        return v
+
+
+def satellite_defaults() -> SatelliteParams:
+    from sitesettings.models import SiteSettings
+
+    stored = (SiteSettings.load().job_defaults or {}).get("satellite", {})
+    try:
+        return SatelliteParams(**stored)
+    except ValidationError:
+        return SatelliteParams()

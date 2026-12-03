@@ -20,11 +20,11 @@
       <a href="{% url 'admin:index' %}">Admin</a>
     {% endif %}
     <a href="/api/docs">API</a>
+    <a href="https://github.com/nixintel/YOSINT" target="_blank" rel="noopener">GitHub</a>
   </nav>
   {% endwith %}
   <div class="user">
     <span>{{ user.username }}</span>
-    <a href="{% url 'password_change' %}">Password</a>
     <form class="inline" method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="small">Log out</button></form>
   </div>
 </header>

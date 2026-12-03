@@ -60,7 +60,8 @@ th { color: var(--muted); font-weight: 500; font-size: .85rem; }
 .tabs { display: flex; gap: .5rem; margin-bottom: 1rem; }
 .tabs a { padding: .3rem .8rem; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
 .tabs a.active { color: var(--text); border-color: var(--accent); }
-.media-view { background: #000; border-radius: var(--radius); display: flex; justify-content: center; }
+.media-view { background: #000; border-radius: var(--radius); display: flex; flex-wrap: wrap; justify-content: center; }
+.media-view > p { flex-basis: 100%; text-align: center; margin: .5rem 0 0; }
 .media-view img, .media-view video { max-width: 100%; max-height: 70vh; }
 .auth-box { max-width: 380px; margin: 4rem auto; }
 .dropzone { border: 2px dashed var(--border); border-radius: var(--radius); padding: 1rem; text-align: center; }
@@ -139,3 +140,36 @@ details.advanced { margin-top: 1rem; }
 details.advanced > summary { cursor: pointer; color: var(--muted); }
 .kf-pick { display: flex; align-items: center; gap: .3rem; font-size: .8rem; color: var(--muted); }
 .kf-pick input { margin: 0; }
+/* satellite / large-image viewer */
+.sat-tools button { padding: .2rem .7rem; }
+.sat-legend { margin: .5rem 0; gap: .4rem .9rem; }
+.sat-chip { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; }
+.sat-chip input { margin: 0; }
+.sat-chip .swatch { display: inline-block; width: .8em; height: .8em; border-radius: 2px; }
+.sat-frame { position: relative; height: 70vh; min-height: 320px; overflow: hidden; background: #000; border-radius: 6px;
+  cursor: grab; touch-action: none; user-select: none; }
+.sat-frame:active { cursor: grabbing; }
+.sat-frame:focus-visible { outline: 2px solid var(--accent); }
+.sat-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.sat-stage img { display: block; width: 100%; height: 100%; max-width: none; pointer-events: none; }
+.sat-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sat-stage polygon { fill: rgba(0, 0, 0, 0); stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: all; cursor: pointer; }
+.sat-stage polygon.sel { stroke-width: 4; fill: rgba(255, 255, 255, .18); }
+.sat-info { position: absolute; left: .6rem; bottom: .6rem; background: rgba(0, 0, 0, .8); color: #fff;
+  padding: .3rem .7rem; border-radius: 4px; font-size: .85rem; }
+tr.sel td { background: var(--panel-2); }
+.pick-card { position: relative; }
+.pick-card .pick { position: absolute; top: .4rem; left: .4rem; z-index: 1; background: rgba(0, 0, 0, .65);
+  padding: .1rem .4rem; border-radius: 4px; font-size: .8rem; display: flex; gap: .3rem; align-items: center; }
+.pick-card .pick input { margin: 0; }
+.batch-grid { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); margin-bottom: 1rem; }
+.batch-grid .thumb { aspect-ratio: 4/3; }
+.batch-grid .thumb img { object-fit: contain; }
+.batch-grid .body .name { max-width: 70%; }
+.btn.download { background: #238636; border-color: #2ea043; color: #fff; font-weight: 600; }
+.btn.download:hover { background: #2ea043; border-color: #3fb950; }
+.cutout-bar { margin-top: .75rem; padding: .6rem .8rem; background: var(--panel-2); border: 1px solid #2ea043; border-radius: var(--radius); }
+.cutout-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.cutout-grid .thumb { aspect-ratio: 1; }
+.cutout-grid .thumb img { object-fit: contain; }
+.card.sel { outline: 2px solid var(--accent); }

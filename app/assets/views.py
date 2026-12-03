@@ -65,13 +65,14 @@ def _prefill(asset, from_job):
     from pydantic import ValidationError
 
     from jobs.models import Job
-    from jobs.schemas import DetectParams, KeyframeParams, PanoramaParams
+    from jobs.schemas import DetectParams, KeyframeParams, PanoramaParams, SatelliteParams
 
     try:
         job = Job.objects.filter(pk=uuid.UUID(str(from_job)), asset=asset).first() if from_job else None
     except ValueError:
         return {}
-    schema = {Job.DETECT: DetectParams, Job.KEYFRAMES: KeyframeParams, Job.PANORAMA: PanoramaParams}.get(
+    schema = {Job.DETECT: DetectParams, Job.KEYFRAMES: KeyframeParams, Job.PANORAMA: PanoramaParams,
+              Job.SATELLITE: SatelliteParams}.get(
         job.type if job else None)
     if not schema:
         return {}
@@ -86,9 +87,9 @@ def _prefill(asset, from_job):
 
 def analysis_context(user, asset, from_job=None) -> dict:
     from core.tasks import load_workers
-    from jobs.schemas import (IMGSZ_MAX, IMGSZ_MIN, IMGSZ_STEP, WARP_CHOICES, detect_defaults, keyframe_defaults,
-                              panorama_defaults)
-    from jobs.services import detect_models_for, eta_seconds
+    from jobs.schemas import (IMGSZ_MAX, IMGSZ_MIN, IMGSZ_STEP, SAT_IMGSZ_MAX, WARP_CHOICES, detect_defaults,
+                              keyframe_defaults, panorama_defaults, satellite_defaults)
+    from jobs.services import detect_models_for, eta_seconds, satellite_models_for
     from mlmodels.models import MLModel
 
     models = list(detect_models_for(user))
@@ -96,6 +97,8 @@ def analysis_context(user, asset, from_job=None) -> dict:
     defaults = prefill.get("detect") or detect_defaults()
     kf = prefill.get("keyframes") or keyframe_defaults()
     pano = prefill.get("panorama") or panorama_defaults()
+    sat = prefill.get("satellite") or satellite_defaults()
+    sat_models = satellite_models_for(user) if not asset.is_video else []
 
     def pick(model_id):
         m = next((m for m in models if m.pk == model_id), None) or MLModel.default_for("detect")
@@ -111,7 +114,13 @@ def analysis_context(user, asset, from_job=None) -> dict:
         "pano_model_id": pick(pano.model_id),
         "warp_choices": WARP_CHOICES,
         "prefilled": next(iter(prefill), None),
-        "model_classes": {str(m.pk): m.class_choices() for m in models},
+        "sat": sat,
+        "sat_models": sat_models,
+        "sat_model_id": next((str(m.pk) for m in sat_models if m.pk == sat.model_id), None)
+        or str(getattr(MLModel.default_for("obb"), "pk", "")),
+        "sat_imgsz_max": SAT_IMGSZ_MAX,
+        "max_batch": _max_batch(),
+        "model_classes": {str(m.pk): m.class_choices() for m in list(models) + list(sat_models)},
         "defaults": defaults,
         "imgsz_range": (IMGSZ_MIN, IMGSZ_MAX, IMGSZ_STEP),
         "bench_fps": bench,
@@ -131,6 +140,17 @@ def asset_file(request, pk):
 
 
 @login_required
+def asset_preview(request, pk):
+    asset = get_asset(request.user, pk)
+    path = Path(settings.MEDIA_ROOT) / asset.preview_rel
+    if not asset.has_preview or not path.is_file():
+        raise Http404
+    resp = serve_file(request, path, content_type="image/jpeg")
+    resp["Cache-Control"] = "private, max-age=3600"
+    return resp
+
+
+@login_required
 @require_POST
 def asset_delete(request, pk):
     asset = get_asset(request.user, pk, write=True)
@@ -138,3 +158,9 @@ def asset_delete(request, pk):
     delete_asset(asset)
     messages.success(request, f"Deleted {asset.original_name}.")
     return redirect("projects:detail", pk=project_pk)
+
+
+def _max_batch() -> int:
+    from sitesettings.models import SiteSettings
+
+    return SiteSettings.load().max_satellite_images

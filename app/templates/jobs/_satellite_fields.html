@@ -1,0 +1,81 @@
+{# Satellite / large-image fields. Context: sat, sat_models, sat_model_id, sat_imgsz_max, imgsz_range; optional asset, show_classes #}
+<div class="fieldset">
+  <div>
+    <label for="s-model">Model</label>
+    <select id="s-model" name="model_id">
+      {% for m in sat_models %}
+        <option value="{{ m.pk }}" {% if m.pk|stringformat:"s" == sat_model_id %}selected{% endif %}>{{ m.name }} · {% if m.task == "obb" %}rotated boxes{% else %}upright boxes{% endif %}{% if not m.is_bundled %} (uploaded){% endif %}</option>
+      {% endfor %}
+    </select>
+    <p class="hint">The built-in OBB model knows 15 overhead classes (DOTA): planes, ships, vehicles, storage tanks, sports pitches, harbours, bridges and more. Rotated boxes fit ships and planes closely and give their length and heading.</p>
+  </div>
+  <div>
+    <label for="s-conf">Confidence threshold</label>
+    <div class="range-input" data-decimals="2">
+      <input type="range" min="0" max="1" step="0.01" value="{{ sat.conf }}" aria-label="Confidence slider">
+      <input id="s-conf" type="number" name="conf" min="0" max="1" step="0.01" value="{{ sat.conf }}">
+    </div>
+    <p class="hint">0–1. Lower finds more objects, with more false positives.</p>
+  </div>
+  <div>
+    <label for="s-imgsz">Image size (px)</label>
+    <div class="range-input" data-decimals="0" data-snap="{{ imgsz_range.2 }}">
+      <input type="range" min="{{ imgsz_range.0 }}" max="{{ sat_imgsz_max }}" step="{{ imgsz_range.2 }}" value="{{ sat.imgsz }}" aria-label="Image size slider">
+      <input id="s-imgsz" type="number" name="imgsz" min="{{ imgsz_range.0 }}" max="{{ sat_imgsz_max }}" step="{{ imgsz_range.2 }}" value="{{ sat.imgsz }}">
+    </div>
+    <p class="hint">The size YOLO looks at each tile. The OBB models were trained at 1024; keep it equal to the tile size so tiles are seen at full resolution.</p>
+  </div>
+</div>
+
+<h3 class="small" style="margin:1rem 0 .25rem">Tiling</h3>
+<div class="fieldset">
+  <div>
+    <label><input type="checkbox" name="tiling" {% if sat.tiling %}checked{% endif %}> Cut the image into tiles</label>
+    <p class="hint">Without tiling the whole image is shrunk to {{ sat.imgsz }} px and small objects vanish. Leave on for anything bigger than about 1500 px.</p>
+    <label><input type="checkbox" name="full_image_pass" {% if sat.full_image_pass %}checked{% endif %}> Also look at the whole image</label>
+    <p class="hint">One extra shrunk-down pass that catches objects bigger than a tile (harbours, sports grounds, bridges).</p>
+  </div>
+  <div>
+    <label for="s-tile">Tile size (px)</label>
+    <div class="range-input" data-decimals="0" data-snap="32">
+      <input type="range" min="256" max="4096" step="32" value="{{ sat.tile_size }}" aria-label="Tile size slider">
+      <input id="s-tile" type="number" name="tile_size" min="256" max="4096" step="32" value="{{ sat.tile_size }}">
+    </div>
+    <p class="hint">Pixels of the original image per tile. Smaller tiles make small objects bigger for the model, but take longer.</p>
+  </div>
+  <div>
+    <label for="s-overlap">Tile overlap</label>
+    <div class="range-input" data-decimals="2">
+      <input type="range" min="0" max="0.5" step="0.01" value="{{ sat.tile_overlap }}" aria-label="Overlap slider">
+      <input id="s-overlap" type="number" name="tile_overlap" min="0" max="0.5" step="0.01" value="{{ sat.tile_overlap }}">
+    </div>
+    <p class="hint">Fraction shared by neighbouring tiles, so an object cut by one tile's edge is whole in the next. 0.2 suits objects up to a fifth of a tile.</p>
+    <p class="small" data-sat-tiles></p>
+  </div>
+  <div>
+    <label for="s-iou">Duplicate overlap</label>
+    <div class="range-input" data-decimals="2">
+      <input type="range" min="0.1" max="0.95" step="0.01" value="{{ sat.iou }}" aria-label="Duplicate overlap slider">
+      <input id="s-iou" type="number" name="iou" min="0.1" max="0.95" step="0.01" value="{{ sat.iou }}">
+    </div>
+    <p class="hint">Two detections of the same class overlapping this much (or one mostly inside the other) count as one object. Lower merges more; raise it for tightly packed cars or ships.</p>
+  </div>
+</div>
+
+{% if not settings_page %}
+<details class="advanced">
+  <summary>Image bands and scale</summary>
+  <div class="fieldset">
+    <div>
+      <label for="s-bands">Bands for red, green, blue</label>
+      <input id="s-bands" type="text" name="bands" value="{{ sat.bands|join:',' }}" placeholder="1,2,3" pattern="\s*\d+\s*(,\s*\d+\s*,\s*\d+\s*)?">
+      <p class="hint">GeoTIFFs only. Empty = 1,2,3. For 4-band imagery stored as blue, green, red, near-infrared, use 3,2,1. One number gives a grey image.</p>
+    </div>
+    <div>
+      <label for="s-gsd">Ground resolution (metres per pixel)</label>
+      <input id="s-gsd" type="number" name="gsd_m" min="0" max="1000" step="0.0001" value="{{ sat.gsd_m }}">
+      <p class="hint">For images without georeferencing (screenshots, JPEGs): enter it to get object sizes in metres, e.g. from a scale bar. 0 = unknown. GeoTIFFs use their own.</p>
+    </div>
+  </div>
+</details>
+{% endif %}

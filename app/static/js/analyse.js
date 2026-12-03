@@ -61,6 +61,34 @@
     form.addEventListener("input", updateCount);
     form.addEventListener("change", updateCount);
     updateCount();
+    // satellite: how many tiles the image will be cut into (mirrors vision/tiling.py tile_grid)
+    var tilesEl = form.querySelector("[data-sat-tiles]");
+    function starts(len, size, stride) {
+      if (len <= size) return 1;
+      var n = Math.floor((len - size) / stride) + 1;
+      return (len - size) % stride ? n + 1 : n;
+    }
+    function satPasses() {
+      var w = parseInt(form.dataset.width || "0", 10), h = parseInt(form.dataset.height || "0", 10);
+      if (!w || !h) return null;
+      var tiling = form.querySelector("[name=tiling]").checked;
+      var full = form.querySelector("[name=full_image_pass]").checked;
+      var size = parseInt(form.querySelector("[name=tile_size]").value || "1024", 10);
+      var ov = parseFloat(form.querySelector("[name=tile_overlap]").value || "0");
+      var stride = Math.max(1, Math.round(size * (1 - ov)));
+      var nx = starts(w, size, stride), ny = starts(h, size, stride);
+      var tiles = tiling && nx * ny > 1 ? nx * ny : 0;
+      if (tilesEl) {
+        tilesEl.textContent = !tiling ? "No tiling: the whole " + w + " × " + h + " px image is shrunk to one pass."
+          : tiles ? "This image (" + w + " × " + h + " px) makes " + nx + " × " + ny + " = " + tiles + " tiles" + (full ? ", plus one whole-image pass." : ".")
+          : "The image fits in one tile.";
+      }
+      return tiles + ((!tiling || full || !tiles) ? 1 : 0);
+    }
+    form.addEventListener("input", satPasses);
+    form.addEventListener("change", satPasses);
+    satPasses();
+
     function updateEta() {
       if (!etaEl) return;
       var bench = parseFloat(form.dataset.bench || "0");
@@ -68,7 +96,7 @@
       var imgsz = parseFloat(form.querySelector("[name=imgsz]").value || "640");
       var strideEl = form.dataset.stride ? form.querySelector("[name=" + form.dataset.stride + "]") : null;
       var stride = strideEl ? Math.max(1, parseFloat(strideEl.value || "1")) : 1;
-      var frames = parseFloat(form.dataset.frames || "1");
+      var frames = form.dataset.width ? (satPasses() || 1) : parseFloat(form.dataset.frames || "1");
       var fps = bench * Math.pow(640 / imgsz, 2);
       etaEl.textContent = (form.dataset.etaPrefix || "≈ ") + fmt(frames / stride / fps) + " (plus loading and saving)";
     }

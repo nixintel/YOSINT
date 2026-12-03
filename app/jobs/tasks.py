@@ -296,3 +296,62 @@ def run_panorama(self, job_id: str):
         "frames": [dataclasses.asdict(f) for f in res.frames],
     }
     _finish(job, Job.DONE, progress=1.0, message="Done", result=result)
+
+
+@shared_task(bind=True, name="jobs.run_satellite", acks_late=True)
+def run_satellite(self, job_id: str):
+    from vision import satellite as vsat
+    from vision.detect import Cancelled
+
+    from .models import Detection, Job
+
+    job, device = _start(job_id)
+    if job is None:
+        return
+    p = job.params
+    params = vsat.SatelliteParams(
+        conf=p["conf"], iou=p["iou"], imgsz=p["imgsz"], classes=p.get("classes") or None,
+        tiling=p["tiling"], tile_size=p["tile_size"], tile_overlap=p["tile_overlap"],
+        full_image_pass=p["full_image_pass"], bands=p.get("bands") or None, gsd_m=p.get("gsd_m") or 0.0,
+    )
+    progress, cancelled = _hooks(job)
+    src = Path(settings.MEDIA_ROOT) / job.asset.file.name
+    shutil.rmtree(job.output_dir, ignore_errors=True)
+    try:
+        res = vsat.analyse(src, job.model.worker_path(), params, device, job.output_dir, progress, cancelled)
+    except Cancelled:
+        shutil.rmtree(job.output_dir, ignore_errors=True)
+        _finish(job, Job.CANCELLED, message="Cancelled")
+        return
+    except Exception as exc:
+        log.exception("Satellite job %s failed", job_id)
+        _finish(job, Job.FAILED, error=f"{exc.__class__.__name__}: {exc}"[:4000], message="Failed")
+        return
+
+    Job.objects.filter(pk=job.pk).update(message="Saving detections")
+    job.detections.all().delete()
+    rows = Detection.objects.bulk_create(
+        [Detection(job_id=job.pk, frame_idx=0, class_id=d["class_id"], class_name=d["class_name"][:100],
+                   conf=d["conf"], x1=d["bbox"][0], y1=d["bbox"][1], x2=d["bbox"][2], y2=d["bbox"][3],
+                   polygon=d["polygon"], angle=d["angle"], lon=d.get("lon"), lat=d.get("lat"),
+                   geo_polygon=d.get("geo_polygon"), length_m=d.get("length_m"), width_m=d.get("width_m"))
+         for d in res.detections], batch_size=BATCH)
+    Job.objects.filter(pk=job.pk).update(message="Cutting out objects", progress=0.98)
+    try:
+        n_crops = vsat.save_crops(res.image, [(r.pk, [r.x1, r.y1, r.x2, r.y2]) for r in rows], job.output_dir)
+    except Exception:  # cut-outs are a convenience; never fail the run over them
+        log.exception("Cut-outs failed for job %s", job_id)
+        n_crops = 0
+    res.image = None
+
+    from vision.detect import summarise
+
+    result = summarise([{**d, "t_s": None} for d in res.detections], tracked=False)
+    t = res.tiles
+    result.update(
+        outputs=res.outputs, width=res.width, height=res.height, geo=res.geo, gsd_m=res.gsd_m,
+        gsd_source=res.gsd_source, view_scale=res.view_scale, annotated_scale=res.annotated_scale,
+        tiles=t.tiles, tile_grid=list(t.tile_grid), raw_detections=t.raw_detections, merged_away=t.merged_away,
+        model_task=t.task, warnings=res.warnings, seconds=res.seconds, crops=n_crops,
+    )
+    _finish(job, Job.DONE, progress=1.0, message="Done", result=result)

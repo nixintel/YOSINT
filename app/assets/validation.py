@@ -100,7 +100,37 @@ def validate_file(path: Path, original_name: str, size: int, limits: Limits) -> 
     return _validate_video(path, ext, sniffed, limits, sniffed_ok=sniffed is not None)
 
 
+def _validate_tiff(path: Path, ext: str, mime: str, limits: Limits) -> ValidatedFile:
+    """TIFFs (including 16-bit, multi-band and GeoTIFF) are read with rasterio/GDAL, which handles far more
+    of them than Pillow. Georeferencing, if present, is recorded for map coordinates later."""
+    from vision import geo
+
+    try:
+        ri = geo.raster_info(path)
+    except Exception as exc:
+        raise UploadRejected(f"TIFF could not be read ({exc.__class__.__name__}). It may be corrupt.")
+    if ri["width"] * ri["height"] > limits.max_image_megapixels * 1_000_000:
+        raise UploadRejected(f"Image exceeds the {limits.max_image_megapixels} megapixel limit.")
+    try:
+        geo.read_rgb(path, None, 512)  # decodes (a reduced copy of) the pixels: catches broken files
+        info = geo.georef_info(path)
+    except Exception as exc:
+        raise UploadRejected(f"TIFF could not be decoded ({exc.__class__.__name__}). It may be corrupt.")
+    meta = {"format": "TIFF", "raster": ri, "geo": info, "exif": {}}
+    try:  # EXIF/TIFF tags via Pillow when it can open the file (not all GeoTIFFs)
+        Image.MAX_IMAGE_PIXELS = None
+        with Image.open(path) as im:
+            meta["exif"] = _exif(im)
+    except Exception:
+        pass
+    finally:
+        Image.MAX_IMAGE_PIXELS = limits.max_image_megapixels * 1_000_000
+    return ValidatedFile(kind="image", ext=ext, mime=mime, width=ri["width"], height=ri["height"], metadata=meta)
+
+
 def _validate_image(path: Path, ext: str, mime: str, limits: Limits) -> ValidatedFile:
+    if ext in ("tif", "tiff"):
+        return _validate_tiff(path, ext, mime, limits)
     Image.MAX_IMAGE_PIXELS = limits.max_image_megapixels * 1_000_000
     try:
         with Image.open(path) as im:
@@ -139,8 +169,8 @@ def _exif(im: Image.Image) -> dict:
 def _clean(v):
     if isinstance(v, bytes):
         return v[:64].hex() + ("…" if len(v) > 64 else "")
-    if isinstance(v, (tuple, list)):
-        return [_clean(x) for x in v]
+    if isinstance(v, (tuple, list)):  # TIFF tags such as StripOffsets can hold thousands of values
+        return [_clean(x) for x in v[:32]] + (["…"] if len(v) > 32 else [])
     if isinstance(v, (int, str, bool)) or v is None:
         return v if not isinstance(v, str) else v[:500].replace("\x00", "")
     try:

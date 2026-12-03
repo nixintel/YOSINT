@@ -39,3 +39,20 @@ class MediaAsset(models.Model):
     @property
     def is_video(self):
         return self.kind == self.VIDEO
+
+    @property
+    def preview_rel(self) -> str:
+        """JPEG preview for formats browsers can't show (TIFF), next to the original."""
+        return f"{self.file.name}.preview.jpg"
+
+    @property
+    def has_preview(self) -> bool:
+        return bool((self.metadata or {}).get("preview"))
+
+    @property
+    def browser_viewable(self) -> bool:
+        return self.kind == self.IMAGE and self.ext not in ("tif", "tiff")
+
+    @property
+    def geo(self) -> dict | None:
+        return (self.metadata or {}).get("geo")

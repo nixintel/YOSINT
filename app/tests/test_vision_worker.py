@@ -288,3 +288,128 @@ class PanoramaEndToEndTests(TestCase):
         self.assertEqual(job.status, "failed")
         self.assertTrue(job.result.get("hint"), job.error)
         self.assertTrue(job.result.get("frames"))
+
+
+@unittest.skipUnless(HAS_ML, "worker-only test (needs OpenCV)")
+class TilingHelperTests(unittest.TestCase):
+    def test_grid_covers_the_image_with_full_size_tiles(self):
+        from vision.tiling import grid_shape, tile_grid
+
+        tiles = tile_grid(2500, 1000, 1024, 0.2)
+        self.assertEqual(grid_shape(2500, 1000, 1024, 0.2), (3, 1))
+        self.assertEqual(len(tiles), 3)
+        self.assertEqual((tiles[0][0], tiles[-1][2]), (0, 2500))  # first starts at 0, last ends flush
+        self.assertTrue(all(x1 - x0 == 1024 for x0, _, x1, _ in tiles))
+        self.assertEqual(tile_grid(500, 400, 1024, 0.2), [(0, 0, 500, 400)])
+
+    def test_merge(self):
+        from vision.tiling import merge
+
+        def det(cls, conf, x0, y0, x1, y1, edge=False):
+            return {"class_id": cls, "class_name": str(cls), "conf": conf, "_edge": edge, "bbox": [x0, y0, x1, y1],
+                    "polygon": [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]}
+
+        self.assertEqual(len(merge([det(1, .9, 0, 0, 100, 50), det(1, .8, 2, 1, 101, 52)], 0.5)), 1)
+        self.assertEqual(len(merge([det(1, .9, 0, 0, 100, 50), det(2, .8, 2, 1, 101, 52)], 0.5)), 2)  # other class
+        # the cut-off half (inside the whole object) goes, even with a higher confidence
+        kept = merge([det(1, .7, 0, 0, 100, 50), det(1, .95, 0, 0, 45, 50, edge=True)], 0.5)
+        self.assertEqual([d["conf"] for d in kept], [0.7])
+        self.assertNotIn("_edge", kept[0])
+        self.assertEqual(len(merge([det(1, .9, 0, 0, 100, 50), det(1, .9, 300, 0, 400, 50)], 0.5)), 2)
+        lone_piece = [det(1, .9, 0, 0, 40, 40, edge=True)]
+        self.assertEqual(len(merge(lone_piece, 0.5)), 1)
+        self.assertEqual(len(merge(lone_piece, 0.5, drop_cut=True)), 0)
+
+
+@unittest.skipUnless(HAS_ML, "worker-only test (needs ultralytics)")
+@override_settings(MEDIA_ROOT=TMP, UPLOAD_TMP_DIR=Path(TMP) / "tmp", CELERY_TASK_ALWAYS_EAGER=True)
+class SatelliteEndToEndTests(TestCase):
+    """A 2400×1600 GeoTIFF with the bus photo pasted in twice, analysed in 640 px tiles."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        import cv2
+        import numpy as np
+        import rasterio
+        from rasterio.transform import from_origin
+        from ultralytics.utils import ASSETS
+
+        from config.celery import app
+
+        app.conf.task_always_eager = True
+        bus = cv2.cvtColor(cv2.imread(str(Path(ASSETS) / "bus.jpg")), cv2.COLOR_BGR2RGB)  # 810 x 1080
+        canvas = np.full((1600, 2400, 3), 90, np.uint8)
+        canvas[200:1280, 100:910] = bus
+        canvas[300:1380, 1450:2260] = bus
+        Path(TMP).mkdir(parents=True, exist_ok=True)
+        cls.tif = Path(TMP) / "twobus.tif"
+        with rasterio.open(cls.tif, "w", driver="GTiff", width=2400, height=1600, count=3, dtype="uint8",
+                           crs="EPSG:32630", transform=from_origin(600000, 5640000, 0.1, 0.1)) as ds:
+            ds.write(canvas.transpose(2, 0, 1))
+
+    def setUp(self):
+        from assets.services import ingest_upload
+        from mlmodels.tasks import register_bundled
+        from projects.models import Project
+
+        register_bundled()
+        self.user = get_user_model().objects.create_user("s", password="pw-123456!")
+        self.project = Project.objects.create(owner=self.user, name="Sat")
+        self.asset = ingest_upload(self.project, SimpleUploadedFile("twobus.tif", self.tif.read_bytes()), self.user)
+
+    def _run(self, **params):
+        from jobs.schemas import SatelliteParams
+        from jobs.services import create_satellite_jobs
+
+        job = create_satellite_jobs(self.user, [self.asset], SatelliteParams(**params))[0]
+        job.refresh_from_db()
+        return job
+
+    def test_tiled_detection_with_coordinates(self):
+        from mlmodels.models import MLModel
+
+        coco = MLModel.default_for("detect")
+        job = self._run(model_id=coco.pk, imgsz=640, tile_size=640, tile_overlap=0.25, conf=0.4)
+        self.assertEqual(job.status, "done", job.error)
+        r = job.result
+        self.assertEqual((r["width"], r["height"], r["tiles"]), (2400, 1600, 15))  # 5 × 3 at a 480 px step
+        self.assertEqual(r["gsd_source"], "geotiff")
+        self.assertGreater(r["merged_away"], 0)
+        dets = list(job.detections.all())
+        people = [d for d in dets if d.class_name == "person"]
+        buses = [d for d in dets if d.class_name == "bus"]
+        self.assertGreaterEqual(len(people), 6, "people in both copies")
+        self.assertTrue(1 <= len(buses) <= 3, f"{len(buses)} buses: duplicates were not merged")
+        for d in dets:
+            self.assertEqual(len(d.polygon), 4)
+            self.assertIsNotNone(d.lon)
+            self.assertGreater(d.length_m, 0)
+        w, s, e, n = self.asset.geo["bounds_lonlat"]
+        self.assertTrue(all(w <= d.lon <= e and s <= d.lat <= n for d in dets))
+        # size in metres = size in pixels × 0.1 m/pixel (the GeoTIFF's ground resolution)
+        import math
+
+        top = max(people, key=lambda d: d.conf)
+        px = max(math.dist(top.polygon[0], top.polygon[1]), math.dist(top.polygon[1], top.polygon[2]))
+        self.assertAlmostEqual(top.length_m, px * 0.1, delta=px * 0.01)
+        self.assertTrue((job.output_dir / "view.jpg").is_file() and (job.output_dir / "annotated.jpg").is_file())
+        # every object cut out of the full-resolution image
+        import cv2
+
+        from vision.cropbox import crop_rel, crop_window
+
+        self.assertEqual(r["crops"], len(dets))
+        d = dets[0]
+        crop = cv2.imread(str(job.output_dir / crop_rel(d.pk)))
+        x0, y0, x1, y1 = crop_window([d.x1, d.y1, d.x2, d.y2], 2400, 1600)
+        self.assertEqual(crop.shape[:2], (y1 - y0, x1 - x0))
+        self.client.force_login(self.user)
+        g = self.client.get(f"/api/jobs/{job.pk}/geojson").json()
+        self.assertEqual(len(g["features"]), len(dets))
+
+    def test_obb_model_runs(self):
+        job = self._run(tiling=False)
+        self.assertEqual(job.status, "done", job.error)
+        self.assertEqual(job.result["model_task"], "obb")
+        self.assertEqual(job.result["tiles"], 0)

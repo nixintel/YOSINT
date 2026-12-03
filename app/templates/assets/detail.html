@@ -11,8 +11,10 @@
 <div class="media-view panel">
   {% if asset.kind == 'video' %}
     <video src="{% url 'assets:file' asset.pk %}" controls preload="metadata"></video>
-  {% elif asset.ext == 'tif' or asset.ext == 'tiff' %}
-    <p class="muted">TIFF preview is not supported by browsers. Analysis works normally.</p>
+  {% elif not asset.browser_viewable %}
+    {% if asset.has_preview %}<img src="{% url 'assets:preview' asset.pk %}" alt="Preview of {{ asset.original_name }}">
+    <p class="small muted">Preview, reduced to 2048 px because browsers cannot show TIFF. Analysis uses the full-resolution original.</p>
+    {% else %}<p class="muted">Browsers cannot show TIFF and no preview could be made. Analysis works normally.</p>{% endif %}
   {% else %}
     <img src="{% url 'assets:file' asset.pk %}" alt="">
   {% endif %}
@@ -22,13 +24,15 @@
 <div class="panel">
   <div class="row">
     <h2 style="margin:0">Analyse</h2>
-    {% if asset.is_video %}
     <div class="tabs" role="tablist" style="margin:0">
       <a href="?tab=detect" data-tab="detect" role="tab">Object detection</a>
+      {% if asset.is_video %}
       <a href="?tab=keyframes" data-tab="keyframes" role="tab">Keyframes</a>
       <a href="?tab=panorama" data-tab="panorama" role="tab">Panorama</a>
+      {% elif sat_models %}
+      <a href="?tab=satellite" data-tab="satellite" role="tab">Satellite / large image</a>
+      {% endif %}
     </div>
-    {% endif %}
   </div>
   {% if prefilled %}<p class="small"><span class="badge ok">Settings copied from an earlier run</span> Change what you need and run again. <a href="?tab={{ prefilled }}">Back to the defaults</a></p>{% endif %}
   {% if detect_models %}
@@ -75,6 +79,32 @@
       </div>
     </form>
   </div>
+  {% elif sat_models %}
+  <div data-panel="satellite" hidden>
+    <p class="small muted">Find objects in a large overhead image (satellite or aerial scene, map export, big panorama) by looking at it tile by tile at full resolution. Rotated boxes give each object's length and heading.</p>
+    {% if asset.geo %}
+    <p class="small"><span class="badge ok">Georeferenced</span> {{ asset.geo.crs_name }}{% if asset.geo.epsg %} (EPSG:{{ asset.geo.epsg }}){% endif %} · about {{ asset.geo.gsd_m|floatformat:2 }} m per pixel. Results include longitude/latitude, sizes in metres and a GeoJSON file for QGIS or Google Earth.</p>
+    {% else %}
+    <p class="small"><span class="badge">Not georeferenced</span> Results are in pixels. A GeoTIFF gives map coordinates; for other images you can enter the ground resolution (under "Image bands and scale") to get sizes in metres.</p>
+    {% endif %}
+    <form method="post" action="{% url 'jobs:satellite-create' asset.pk %}" data-analyse data-bench="{{ bench_fps|default_if_none:'' }}"
+          data-width="{{ asset.width }}" data-height="{{ asset.height }}">
+      {% csrf_token %}
+      {% include "jobs/_satellite_fields.html" %}
+      <div class="fieldset">
+        <div>
+          <label for="s-classes">Only these classes <a href="#" data-classes-clear class="small">(clear = all)</a></label>
+          <select id="s-classes" name="classes" multiple data-classes data-selected="{{ sat.classes|join:',' }}"></select>
+          <p class="hint">Ctrl/Cmd-click to choose several. Leave empty to find everything the model knows.</p>
+        </div>
+      </div>
+      <div class="row" style="margin-top:1rem">
+        <button class="primary" type="submit">Analyse image</button>
+        <span class="small muted">Estimated time: <span data-eta>…</span></span>
+      </div>
+    </form>
+    <p class="small muted">To run the same settings on several images (up to {{ max_batch }}), tick them on the <a href="{% url 'projects:detail' asset.project_id %}">project page</a>.</p>
+  </div>
   {% endif %}
   {{ model_classes|json_script:"model-classes" }}
   {% else %}
@@ -90,13 +120,13 @@
     <thead><tr><th>Started</th><th>Type</th><th>Model</th><th>Settings</th><th>Status</th><th>Result</th><th></th></tr></thead>
     <tbody>
     {% for j in jobs %}
-      <tr>
+      <tr data-job="{{ j.pk }}" {% if j.is_active %}data-active{% endif %}>
         <td class="small">{{ j.created_at|naturaltime }}<div class="muted">{{ j.created_by.username }}</div></td>
         <td class="small">{{ j.get_type_display }}</td>
         <td class="small">{{ j.model_snapshot.name|default:"?" }}</td>
-        <td class="small muted">{% if j.type == "panorama" %}{% if j.params.source == "keyframes" %}{{ j.params.keyframes|length }} keyframes{% else %}{{ j.params.start_s }}–{% if j.params.end_s %}{{ j.params.end_s }}{% else %}end{% endif %} s · every {{ j.params.interval_s }} s{% endif %} · {{ j.params.stitch_mode }}{% if j.params.mask_objects %} · masked{% endif %}{% else %}conf {{ j.params.conf }} · {{ j.params.imgsz }} px{% endif %}{% if j.type == "keyframes" %} · every {{ j.params.check_every_n }} · cooldown {{ j.params.cooldown_s }} s{% if j.params.use_motion %} · motion{% endif %}{% elif j.type == "detect" and asset.is_video %} · every {{ j.params.vid_stride }}{% if j.params.track %} · tracked{% endif %}{% endif %}</td>
-        <td><span class="badge st-{{ j.status }}">{{ j.get_status_display }}</span>{% if j.is_active %} <span class="small muted">{% widthratio j.progress 1 100 %}%</span>{% endif %}</td>
-        <td class="small">{% if j.status == 'done' %}{% if j.type == 'keyframes' %}{{ j.result.n_keyframes }} keyframes{% if j.result.n_groups %} · {{ j.result.n_groups }} groups{% endif %}{% elif j.type == 'panorama' %}{{ j.result.width }} × {{ j.result.height }} px · {{ j.result.n_frames_used }} frames{% else %}{{ j.result.total_detections }} detections{% endif %}{% endif %}</td>
+        <td class="small muted">{% if j.type == "panorama" %}{% if j.params.source == "keyframes" %}{{ j.params.keyframes|length }} keyframes{% else %}{{ j.params.start_s }}–{% if j.params.end_s %}{{ j.params.end_s }}{% else %}end{% endif %} s · every {{ j.params.interval_s }} s{% endif %} · {{ j.params.stitch_mode }}{% if j.params.mask_objects %} · masked{% endif %}{% else %}conf {{ j.params.conf }} · {{ j.params.imgsz }} px{% endif %}{% if j.type == "keyframes" %} · every {{ j.params.check_every_n }} · cooldown {{ j.params.cooldown_s }} s{% if j.params.use_motion %} · motion{% endif %}{% elif j.type == "detect" and asset.is_video %} · every {{ j.params.vid_stride }}{% if j.params.track %} · tracked{% endif %}{% elif j.type == "satellite" %} · {% if j.params.tiling %}{{ j.params.tile_size }} px tiles{% else %}no tiling{% endif %}{% endif %}</td>
+        <td><span class="badge st-{{ j.status }}" data-job-badge>{{ j.get_status_display }}</span> <span class="small muted" data-job-pct>{% if j.is_active %}{% widthratio j.progress 1 100 %}%{% endif %}</span></td>
+        <td class="small" data-job-result>{% if j.status == 'done' %}{% if j.type == 'keyframes' %}{{ j.result.n_keyframes }} keyframes{% if j.result.n_groups %} · {{ j.result.n_groups }} groups{% endif %}{% elif j.type == 'panorama' %}{{ j.result.width }} × {{ j.result.height }} px · {{ j.result.n_frames_used }} frames{% else %}{{ j.result.total_detections }} detections{% endif %}{% endif %}</td>
         <td><a href="{% url 'jobs:detail' j.pk %}">Open</a></td>
       </tr>
     {% endfor %}
@@ -138,4 +168,5 @@
 <script src="{% static 'js/range-input.js' %}"></script>
 <script src="{% static 'js/analyse.js' %}"></script>
 <script src="{% static 'js/watchzone.js' %}"></script>
+<script src="{% static 'js/jobstatus.js' %}"></script>
 {% endblock %}

@@ -53,6 +53,7 @@ def project_detail(request, pk):
         {
             "project": project,
             "assets": assets,
+            "has_images": project.assets.filter(kind="image").exists(),
             "kind": kind,
             "can_edit": project.can_edit(request.user),
             "is_owner": project.owner_id == request.user.id,

@@ -23,7 +23,7 @@ from .schemas import TimelineParams, errors_text
 from .services import JobRejected, cancel_job, create_detect_job, create_keyframe_job, create_panorama_job
 from .timeline import compute_and_store_timeline, timeline_payload
 
-OUTPUT_KEYS = {"annotated"}
+OUTPUT_KEYS = {"annotated", "view"}
 
 
 @login_required
@@ -64,6 +64,8 @@ def job_detail(request, pk):
     job = get_job(request.user, pk)
     if job.type == Job.PANORAMA:
         return panorama_detail(request, job)
+    if job.type == Job.SATELLITE:
+        return satellite_detail(request, job)
     if job.type == Job.KEYFRAMES:
         return keyframes_detail(request, job)
     dets = job.detections.all()
@@ -107,14 +109,20 @@ def job_export(request, pk, fmt):
     job = get_job(request.user, pk)
     stem = f"{Path(job.asset.original_name).stem}_detections" if job.asset else f"job_{job.pk}"
     fields = ["frame_idx", "t_s", "class_id", "class_name", "conf", "x1", "y1", "x2", "y2", "track_id"]
+    if job.type == Job.SATELLITE:
+        fields = ["id", "class_id", "class_name", "conf", "x1", "y1", "x2", "y2", "angle", "polygon", "length_m",
+                  "width_m", "lon", "lat", "geo_polygon"]
     qs = job.detections.values_list(*fields)
     if fmt == "csv":
         writer = csv.writer(_Echo())
 
+        def flat(r):  # polygons as "x y;x y;..." so the CSV stays one value per cell
+            return [";".join(f"{p[0]} {p[1]}" for p in v) if isinstance(v, list) else v for v in r]
+
         def rows():
             yield writer.writerow(fields)
             for r in qs.iterator(chunk_size=5000):
-                yield writer.writerow(r)
+                yield writer.writerow(flat(r))
 
         resp = StreamingHttpResponse(rows(), content_type="text/csv")
         resp["Content-Disposition"] = f'attachment; filename="{stem}.csv"'
@@ -249,7 +257,7 @@ def keyframes_detail(request, job):
     })
 
 
-_FILE_RE = re.compile(r"^(keyframes/kf\d{4}(_annotated)?|crops/kf\d{4}_\d{2}|panorama|frames/f\d{3})\.jpg$")
+_FILE_RE = re.compile(r"^(keyframes/kf\d{4}(_annotated)?|crops/kf\d{4}_\d{2}|crops/d\d+|panorama|frames/f\d{3})\.jpg$")
 
 
 @login_required
@@ -418,3 +426,261 @@ def panorama_save_asset(request, pk):
     pano.save(update_fields=["saved_asset"])
     messages.success(request, f"Added {name} to the project. You can now run detection on it.")
     return redirect("assets:detail", pk=asset.pk)
+
+
+# ---------------------------------------------------------------- satellite / large image
+
+@login_required
+@require_POST
+def satellite_create(request, asset_pk):
+    from .forms import satellite_params_from_post
+    from .services import create_satellite_jobs
+
+    asset = get_asset(request.user, asset_pk, write=True)
+    back = reverse("assets:detail", args=[asset.pk]) + "?tab=satellite"
+    try:
+        params = satellite_params_from_post(request.POST)
+        jobs = create_satellite_jobs(request.user, [asset], params)
+    except ValidationError as exc:
+        messages.error(request, f"Invalid settings: {errors_text(exc)}")
+        return redirect(back)
+    except JobRejected as exc:
+        messages.error(request, str(exc))
+        return redirect(back)
+    return redirect("jobs:detail", pk=jobs[0].pk)
+
+
+@login_required
+def satellite_batch(request, project_pk):
+    """Same settings on several images of a project (ticked on the project page, or "run all again")."""
+    from assets.models import MediaAsset
+    from assets.views import analysis_context
+    from projects.access import get_project
+    from sitesettings.models import SiteSettings
+
+    from .forms import satellite_params_from_post
+    from .schemas import SatelliteParams
+    from .services import create_satellite_jobs
+
+    project = get_project(request.user, project_pk, write=True)
+    ids = request.POST.getlist("asset") if request.method == "POST" else request.GET.getlist("asset")
+    assets = list(MediaAsset.objects.filter(project=project, kind=MediaAsset.IMAGE, pk__in=_uuids(ids))
+                  .order_by("original_name"))
+    if not assets:
+        messages.error(request, "Tick one or more images first.")
+        return redirect("projects:detail", pk=project.pk)
+    limit = SiteSettings.load().max_satellite_images
+    if request.method == "POST":
+        try:
+            params = satellite_params_from_post(request.POST)
+            jobs = create_satellite_jobs(request.user, assets, params)
+        except ValidationError as exc:
+            messages.error(request, f"Invalid settings: {errors_text(exc)}")
+        except JobRejected as exc:
+            messages.error(request, str(exc))
+        else:
+            if len(jobs) == 1:
+                return redirect("jobs:detail", pk=jobs[0].pk)
+            return redirect("jobs:batch", batch=jobs[0].batch)
+    ctx = analysis_context(request.user, assets[0])
+    # "Run all again with changes": start from an earlier run's settings
+    src = Job.objects.filter(pk__in=_uuids([request.GET.get("from", "")]), project=project,
+                             type=Job.SATELLITE).first()
+    if src:
+        try:
+            sat = SatelliteParams(**src.params)
+        except ValidationError:
+            sat = None
+        if sat:
+            ctx.update(sat=sat, prefilled="satellite",
+                       sat_model_id=str(sat.model_id) if any(m.pk == sat.model_id for m in ctx["sat_models"])
+                       else ctx["sat_model_id"])
+    total_px = sum((a.width or 0) * (a.height or 0) for a in assets)
+    return render(request, "jobs/satellite_batch.html", {
+        **ctx, "project": project, "assets": assets, "limit": limit, "too_many": len(assets) > limit,
+        "total_mp": round(total_px / 1e6, 1), "n_geo": sum(1 for a in assets if a.geo), "src_job": src,
+    })
+
+
+@login_required
+def satellite_batch_detail(request, batch):
+    """All runs of one batch side by side, with live status and "run all again with changes"."""
+    from projects.access import projects_for
+
+    jobs = list(Job.objects.filter(batch=batch, project__in=projects_for(request.user))
+                .select_related("asset", "project", "created_by").order_by("asset__original_name"))
+    if not jobs:
+        raise Http404
+    first = jobs[0]
+    totals: dict[str, int] = {}
+    for j in jobs:
+        for c in (j.result or {}).get("classes", []) if j.status == Job.DONE else []:
+            totals[c["class_name"]] = totals.get(c["class_name"], 0) + c["detections"]
+    rerun = reverse("jobs:satellite-batch", args=[first.project_id]) + "?" + "&".join(
+        f"asset={j.asset_id}" for j in jobs) + f"&from={first.pk}"
+    return render(request, "jobs/batch_satellite.html", {
+        "jobs": jobs, "first": first, "project": first.project, "can_edit": first.project.can_edit(request.user),
+        "totals": sorted(totals.items(), key=lambda kv: -kv[1]), "rerun_url": rerun,
+        "n_crops": sum((j.result or {}).get("crops") or 0 for j in jobs if j.status == Job.DONE),
+        "n_done": sum(1 for j in jobs if j.status == Job.DONE), "any_active": any(j.is_active for j in jobs),
+        "class_names": [(first.model.class_names if first.model else {}).get(str(c), str(c))
+                        for c in first.params.get("classes") or []],
+        "params_json": json.dumps(first.params, indent=2),
+    })
+
+
+SAT_DETECTION_PAGE = 100
+
+
+def satellite_detail(request, job):
+    dets = job.detections.all().order_by("-conf")
+    cls = request.GET.get("class")
+    if cls:
+        dets = dets.filter(class_name=cls)
+    page = Paginator(dets, SAT_DETECTION_PAGE).get_page(request.GET.get("page"))
+    from vision.cropbox import crop_rel
+
+    for d in page.object_list:
+        d.len_px, d.wid_px = _poly_sides(d.polygon)
+        d.crop = crop_rel(d.pk)
+    r = job.result or {}
+    has_crops = bool(r.get("crops"))
+    view = "cutouts" if has_crops and request.GET.get("view") == "cutouts" else "table"
+    overlay = []
+    if job.status == Job.DONE:
+        for d in job.detections.all().values("id", "class_id", "class_name", "conf", "polygon", "length_m",
+                                             "width_m", "lon", "lat"):
+            overlay.append({"id": d["id"], "c": d["class_id"], "n": d["class_name"], "p": d["conf"],
+                            "poly": d["polygon"], "l": d["length_m"], "w": d["width_m"]})
+    return render(request, "jobs/detail_satellite.html", {
+        "job": job, "page": page, "cls": cls, "can_edit": job.project.can_edit(request.user),
+        "params_json": json.dumps(job.params, indent=2), "overlay": overlay,
+        "has_geo": bool(r.get("geo")), "has_size": bool(r.get("gsd_m")),
+        "geo_json": json.dumps(r.get("geo"), indent=2) if r.get("geo") else "",
+        "has_crops": has_crops, "view": view,
+    })
+
+
+@login_required
+def satellite_geojson(request, pk):
+    from vision.geo import geojson
+
+    job = get_job(request.user, pk)
+    if job.type != Job.SATELLITE or job.status != Job.DONE or not (job.result or {}).get("geo"):
+        raise Http404
+    rows = job.detections.exclude(geo_polygon=None).values("id", "class_id", "class_name", "conf", "angle",
+                                                           "length_m", "width_m", "lon", "lat", "geo_polygon")
+    props = {"job_id": str(job.pk), "asset": job.asset.original_name, "asset_sha256": job.asset.sha256,
+             "model": job.model_snapshot.get("name"), "model_sha256": job.model_snapshot.get("sha256"),
+             "conf_threshold": job.params.get("conf"), "crs_of_source": job.result["geo"].get("crs")}
+    data = geojson(list(rows), props)
+    resp = HttpResponse(json.dumps(data), content_type="application/geo+json")
+    resp["Content-Disposition"] = f'attachment; filename="{Path(job.asset.original_name).stem}_detections.geojson"'
+    return resp
+
+
+def _uuids(values) -> list:
+    import uuid
+
+    out = []
+    for v in values:
+        try:
+            out.append(uuid.UUID(str(v)))
+        except ValueError:
+            pass
+    return out
+
+
+def _poly_sides(poly) -> tuple[float | None, float | None]:
+    """(length, width) in pixels of a 4-corner box."""
+    import math
+
+    if not poly or len(poly) != 4:
+        return None, None
+    s = [math.dist(poly[k], poly[(k + 1) % 4]) for k in range(4)]
+    a, b = (s[0] + s[2]) / 2, (s[1] + s[3]) / 2
+    return max(a, b), min(a, b)
+
+
+# ---------------------------------------------------------------- satellite cut-outs (ZIP)
+
+CROP_FIELDS = ["file", "image", "detection_id", "class_name", "conf", "x1", "y1", "x2", "y2", "crop_x0", "crop_y0",
+               "crop_x1", "crop_y1", "angle", "length_m", "width_m", "lat", "lon"]
+
+
+def _add_crops(z, job, prefix: str = "") -> list[dict]:
+    """Write a run's cut-outs into an open ZipFile as <prefix><class>/<image>_<rank>_<class>_<conf>.jpg."""
+    from vision.cropbox import crop_rel, crop_window, safe_name
+
+    stem = safe_name(Path(job.asset.original_name).stem)
+    w, h = (job.result or {}).get("width") or 0, (job.result or {}).get("height") or 0
+    rows = []
+    for rank, d in enumerate(job.detections.order_by("-conf", "id"), 1):
+        src = job.output_dir / crop_rel(d.pk)
+        if not src.is_file():
+            continue
+        cls = safe_name(d.class_name)
+        arc = f"{prefix}{cls}/{stem}_{rank:04d}_{cls}_{d.conf:.2f}.jpg"
+        z.write(src, arc)
+        x0, y0, x1, y1 = crop_window([d.x1, d.y1, d.x2, d.y2], w, h)
+        rows.append({"file": arc, "image": job.asset.original_name, "detection_id": d.pk, "class_name": d.class_name,
+                     "conf": d.conf, "x1": d.x1, "y1": d.y1, "x2": d.x2, "y2": d.y2, "crop_x0": x0, "crop_y0": y0,
+                     "crop_x1": x1, "crop_y1": y1, "angle": d.angle, "length_m": d.length_m, "width_m": d.width_m,
+                     "lat": d.lat, "lon": d.lon})
+    return rows
+
+
+def _crops_zip_response(request, jobs, name: str, per_image: bool = False):
+    import io
+    import tempfile
+    import zipfile
+
+    tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+    multi = per_image or len(jobs) > 1
+    manifest = {"note": "Cut-outs of detected objects, from the full-resolution originals. Each file's crop_* "
+                        "window is in the original image's pixels; x1..y2 is the object's upright box.",
+                "runs": [], "cutouts": []}
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as z:  # JPEGs don't compress further
+        for job in jobs:
+            prefix = f"{safe_dir(job.asset.original_name)}/" if multi else ""
+            manifest["cutouts"] += _add_crops(z, job, prefix)
+            manifest["runs"].append({"job_id": str(job.pk), "image": job.asset.original_name,
+                                     "image_sha256": job.asset.sha256, "model": job.model_snapshot,
+                                     "params": job.params, "device": job.device,
+                                     "georeferenced": bool((job.result or {}).get("geo"))})
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=CROP_FIELDS)
+        w.writeheader()
+        w.writerows(manifest["cutouts"])
+        z.writestr("cutouts.csv", buf.getvalue())
+        z.writestr("manifest.json", json.dumps(manifest, indent=1, default=str))
+    tmp.close()
+    resp = serve_file(request, Path(tmp.name), content_type="application/zip", download_name=name)
+    Path(tmp.name).unlink(missing_ok=True)
+    return resp
+
+
+def safe_dir(name: str) -> str:
+    from vision.cropbox import safe_name
+
+    return safe_name(Path(name).stem)
+
+
+@login_required
+def satellite_crops_zip(request, pk):
+    job = get_job(request.user, pk)
+    if job.type != Job.SATELLITE or job.status != Job.DONE or not (job.result or {}).get("crops"):
+        raise Http404
+    return _crops_zip_response(request, [job], f"{safe_dir(job.asset.original_name)}_cutouts.zip")
+
+
+@login_required
+def batch_crops_zip(request, batch):
+    from projects.access import projects_for
+
+    jobs = list(Job.objects.filter(batch=batch, project__in=projects_for(request.user), status=Job.DONE)
+                .select_related("asset").order_by("asset__original_name"))
+    jobs = [j for j in jobs if (j.result or {}).get("crops")]
+    if not jobs:
+        raise Http404
+    return _crops_zip_response(request, jobs, f"batch_{str(batch)[:8]}_cutouts.zip", per_image=True)

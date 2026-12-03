@@ -34,21 +34,32 @@
 </div>
 
 {% if assets %}
+{% if can_edit and has_images %}
+<form id="sat-batch" method="get" action="{% url 'jobs:satellite-batch' project.pk %}" class="row small" style="margin-bottom:.75rem">
+  <button type="submit" data-batch-btn disabled>Satellite / large-image analysis of ticked images</button>
+  <span class="muted"><span data-batch-count>0</span> ticked · up to {{ site.max_satellite_images }} at once, same settings for each</span>
+</form>
+{% endif %}
 <div class="grid">
   {% for a in assets %}
+  <div class="pick-card">
+  {% if can_edit and a.kind == 'image' %}<label class="pick" title="Tick to analyse several images together"><input type="checkbox" form="sat-batch" name="asset" value="{{ a.pk }}" data-batch-pick> pick</label>{% endif %}
   <a class="card" href="{% url 'assets:detail' a.pk %}">
     <div class="thumb">
-      {% if a.kind == 'image' and a.ext != 'tif' and a.ext != 'tiff' %}
+      {% if a.browser_viewable %}
         <img src="{% url 'assets:file' a.pk %}" loading="lazy" alt="">
+      {% elif a.has_preview %}
+        <img src="{% url 'assets:preview' a.pk %}" loading="lazy" alt="">
       {% elif a.kind == 'video' %}
         <video src="{% url 'assets:file' a.pk %}#t=0.5" preload="metadata" muted></video>
       {% else %}<span class="muted">{{ a.ext|upper }}</span>{% endif %}
     </div>
     <div class="body">
       <div class="name" title="{{ a.original_name }}">{{ a.original_name }}</div>
-      <div class="small muted">{{ a.kind }} · {{ a.width }}×{{ a.height }}{% if a.duration_s %} · {{ a.duration_s|floatformat:1 }} s{% endif %}</div>
+      <div class="small muted">{{ a.kind }} · {{ a.width }}×{{ a.height }}{% if a.duration_s %} · {{ a.duration_s|floatformat:1 }} s{% endif %}{% if a.geo %} · <span title="Georeferenced: {{ a.geo.crs_name }}">geo</span>{% endif %}</div>
     </div>
   </a>
+  </div>
   {% endfor %}
 </div>
 {% else %}
@@ -60,9 +71,9 @@
 <div class="panel">
 <table class="small"><tbody>
 {% for j in jobs %}
-  <tr><td><a href="{% url 'jobs:detail' j.pk %}">{{ j.get_type_display }}</a></td><td>{{ j.asset.original_name }}</td>
-  <td><span class="badge st-{{ j.status }}">{{ j.get_status_display }}</span></td>
-  <td>{% if j.status == 'done' %}{{ j.result.total_detections }} detections{% endif %}</td><td class="muted">{{ j.created_at|naturaltime }}</td></tr>
+  <tr data-job="{{ j.pk }}" {% if j.is_active %}data-active{% endif %}><td><a href="{% url 'jobs:detail' j.pk %}">{{ j.get_type_display }}</a>{% if j.batch %} <a class="small" href="{% url 'jobs:batch' j.batch %}" title="Runs started together on several images">· batch</a>{% endif %}</td><td>{{ j.asset.original_name }}</td>
+  <td><span class="badge st-{{ j.status }}" data-job-badge>{{ j.get_status_display }}</span> <span class="small muted" data-job-pct>{% if j.is_active %}{% widthratio j.progress 1 100 %}%{% endif %}</span></td>
+  <td data-job-result>{% if j.status == 'done' %}{% if j.type == 'keyframes' %}{{ j.result.n_keyframes }} keyframes{% elif j.type == 'panorama' %}{{ j.result.width }} × {{ j.result.height }} px{% else %}{{ j.result.total_detections }} detections{% endif %}{% endif %}</td><td class="muted">{{ j.created_at|naturaltime }}</td></tr>
 {% endfor %}
 </tbody></table>
 </div>
@@ -93,4 +104,18 @@
 </div>
 {% endif %}
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/upload.js' %}"></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/upload.js' %}"></script><script src="{% static 'js/jobstatus.js' %}"></script>
+<script>
+(function () {
+  var btn = document.querySelector("[data-batch-btn]");
+  if (!btn) return;
+  var count = document.querySelector("[data-batch-count]");
+  function update() {
+    var n = document.querySelectorAll("[data-batch-pick]:checked").length;
+    count.textContent = n;
+    btn.disabled = n < 1;
+  }
+  document.querySelectorAll("[data-batch-pick]").forEach(function (c) { c.addEventListener("change", update); });
+  update();
+})();
+</script>{% endblock %}

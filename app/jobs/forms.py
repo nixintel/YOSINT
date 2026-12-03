@@ -77,3 +77,23 @@ def panorama_params_from_post(post, base=None):
     if post.get("keyframes") is not None:
         data["keyframes"] = [int(n) for n in post.getlist("keyframes") if str(n).strip().isdigit()]
     return PanoramaParams(**data)
+
+
+def satellite_params_from_post(post):
+    from .schemas import SatelliteParams
+
+    def val(name, default):
+        v = post.get(name)
+        return default if v in (None, "") else v
+
+    bands = [b.strip() for b in str(post.get("bands") or "").replace(" ", ",").split(",") if b.strip()]
+    if any(not b.isdigit() for b in bands):
+        bands = ["0"]  # let the schema reject it with a readable message
+    return SatelliteParams(
+        model_id=post.get("model_id") or None,
+        conf=val("conf", 0.25), iou=val("iou", 0.5), imgsz=val("imgsz", 1024),
+        classes=[int(c) for c in post.getlist("classes") if str(c).strip().isdigit()],
+        tiling=_on(post, "tiling"), tile_size=val("tile_size", 1024), tile_overlap=val("tile_overlap", 0.2),
+        full_image_pass=_on(post, "full_image_pass"), bands=[int(b) for b in bands],
+        gsd_m=val("gsd_m", 0),
+    )

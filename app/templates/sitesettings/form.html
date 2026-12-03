@@ -41,6 +41,16 @@
   </form>
 </div>
 
+<h2>Satellite / large-image defaults</h2>
+<div class="panel">
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="section" value="satellite">
+    {% include "jobs/_satellite_fields.html" %}
+    <p class="small muted">The ground resolution and band choice are per image, so they are not stored as defaults. The batch size limit is under Limits and access.</p>
+    <p style="margin-top:1rem"><button class="primary" type="submit">Save satellite defaults</button></p>
+  </form>
+</div>
+
 <h2>Limits and access</h2>
 <div class="panel" style="max-width:760px">
   <form method="post" class="form-grid">{% csrf_token %}

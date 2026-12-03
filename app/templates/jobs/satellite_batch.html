@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% load static humanize %}
+{% block title %}Satellite analysis · {{ project.name }}{% endblock %}
+{% block content %}
+<p class="small"><a href="{% url 'projects:detail' project.pk %}">← {{ project.name }}</a></p>
+<h1>Satellite / large-image analysis</h1>
+<p class="small muted">Check the images, then <a href="#settings">adjust the settings</a> below. They apply to every image; each image gets its own run, and a batch page shows them side by side.</p>
+{% if src_job %}<p class="small"><span class="badge ok">Settings copied from an earlier batch</span> Change what you need and run again. The earlier results stay as they are.</p>{% endif %}
+
+<div class="panel">
+  <h2 style="margin-top:0">{{ assets|length }} image{{ assets|pluralize }}</h2>
+  {% if too_many %}<p><span class="badge err">Too many</span> You can analyse up to {{ limit }} images at once. Go back and untick some, or ask an admin to raise the limit.</p>{% endif %}
+  <table class="small">
+    <thead><tr><th></th><th>File</th><th>Size</th><th>Georeferencing</th></tr></thead>
+    <tbody>
+    {% for a in assets %}
+      <tr>
+        <td style="width:72px">{% if a.browser_viewable %}<img src="{% url 'assets:file' a.pk %}" alt="" style="width:64px;height:48px;object-fit:cover">{% elif a.has_preview %}<img src="{% url 'assets:preview' a.pk %}" alt="" style="width:64px;height:48px;object-fit:cover">{% endif %}</td>
+        <td><a href="{% url 'assets:detail' a.pk %}">{{ a.original_name }}</a></td>
+        <td>{{ a.width|intcomma }} × {{ a.height|intcomma }} px</td>
+        <td>{% if a.geo %}<span class="badge ok">yes</span> {{ a.geo.crs_name }} · {{ a.geo.gsd_m|floatformat:2 }} m/px{% else %}<span class="muted">none (pixels only)</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="small muted">{{ total_mp }} megapixels in total. Each image gets its own run with the settings below; they run one after another.</p>
+</div>
+
+{% if not too_many %}
+<h2 id="settings">Settings for all {{ assets|length }} image{{ assets|pluralize }}</h2>
+<div class="panel">
+  <form method="post" data-analyse data-bench="{{ bench_fps|default_if_none:'' }}" data-width="{{ assets.0.width }}" data-height="{{ assets.0.height }}">
+    {% csrf_token %}
+    {% for a in assets %}<input type="hidden" name="asset" value="{{ a.pk }}">{% endfor %}
+    {% include "jobs/_satellite_fields.html" %}
+    <div class="fieldset">
+      <div>
+        <label for="s-classes">Only these classes <a href="#" data-classes-clear class="small">(clear = all)</a></label>
+        <select id="s-classes" name="classes" multiple data-classes data-selected="{{ sat.classes|join:',' }}"></select>
+        <p class="hint">Ctrl/Cmd-click to choose several. Leave empty to find everything the model knows.</p>
+      </div>
+    </div>
+    {% if assets|length > 1 %}<p class="small muted">The tile count and time estimate are for the first image ({{ assets.0.original_name }}).</p>{% endif %}
+    <div class="row" style="margin-top:1rem">
+      <button class="primary" type="submit">Analyse {{ assets|length }} image{{ assets|pluralize }}</button>
+      <span class="small muted">Estimated time (first image): <span data-eta>…</span></span>
+    </div>
+  </form>
+  {{ model_classes|json_script:"model-classes" }}
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="{% static 'js/range-input.js' %}"></script>
+<script src="{% static 'js/analyse.js' %}"></script>
+{% endblock %}

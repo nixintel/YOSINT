@@ -4,9 +4,10 @@ from django.utils import timezone
 from mlmodels.models import MLModel
 
 from .models import Job
-from .schemas import DetectParams, KeyframeParams, PanoramaParams
+from .schemas import DetectParams, KeyframeParams, PanoramaParams, SatelliteParams
 
 DETECT_TASKS = ("detect", "segment")
+SATELLITE_TASKS = ("obb", "detect", "segment")
 
 
 class JobRejected(Exception):
@@ -17,8 +18,15 @@ def detect_models_for(user):
     return MLModel.visible_to(user).filter(task__in=DETECT_TASKS)
 
 
-def _resolve_model(user, model_id, classes: list[int]) -> MLModel:
-    model = detect_models_for(user).filter(pk=model_id).first() if model_id else MLModel.default_for("detect")
+def satellite_models_for(user) -> list[MLModel]:
+    """OBB models first (they suit overhead imagery), then ordinary detection models."""
+    return sorted(MLModel.visible_to(user).filter(task__in=SATELLITE_TASKS),
+                  key=lambda m: (m.task != "obb", not m.is_bundled, m.name.lower()))
+
+
+def _resolve_model(user, model_id, classes: list[int], tasks=DETECT_TASKS, default="detect") -> MLModel:
+    model = (MLModel.visible_to(user).filter(task__in=tasks, pk=model_id).first() if model_id
+             else MLModel.default_for(default))
     if model is None:
         raise JobRejected("Model not found, or not ready yet. Check the Models page.")
     valid_ids = {int(k) for k in model.class_names}
@@ -28,12 +36,12 @@ def _resolve_model(user, model_id, classes: list[int]) -> MLModel:
     return model
 
 
-def _create(user, asset, job_type: str, model: MLModel, params) -> Job:
+def _create(user, asset, job_type: str, model: MLModel, params, batch=None) -> Job:
     if not asset.project.can_edit(user):
         raise PermissionDenied("You have read-only access to this project.")
     params = params.model_copy(update={"model_id": model.id})
     return Job.objects.create(
-        project=asset.project, asset=asset, model=model, type=job_type, created_by=user,
+        project=asset.project, asset=asset, model=model, type=job_type, created_by=user, batch=batch,
         params=params.model_dump(mode="json"),
         model_snapshot={"name": model.name, "file": model.original_name, "sha256": model.sha256, "task": model.task},
     )
@@ -85,6 +93,30 @@ def create_panorama_job(user, asset, params: PanoramaParams) -> Job:
     from .tasks import run_panorama
 
     return _enqueue(_create(user, asset, Job.PANORAMA, model, params), run_panorama)
+
+
+def create_satellite_jobs(user, assets, params: SatelliteParams) -> list[Job]:
+    """One tiled-detection run per image (same settings for all). Limited by the global batch size."""
+    from sitesettings.models import SiteSettings
+
+    assets = list(assets)
+    if not assets:
+        raise JobRejected("Choose at least one image.")
+    limit = SiteSettings.load().max_satellite_images
+    if len(assets) > limit:
+        raise JobRejected(f"You can analyse up to {limit} images at once (chosen: {len(assets)}).")
+    for a in assets:
+        if not a.project.can_edit(user):
+            raise PermissionDenied("You have read-only access to this project.")
+        if a.is_video:
+            raise JobRejected(f"{a.original_name} is a video. Satellite analysis works on images.")
+    model = _resolve_model(user, params.model_id, params.classes, tasks=SATELLITE_TASKS, default="obb")
+    from .tasks import run_satellite
+
+    import uuid
+
+    batch = uuid.uuid4() if len(assets) > 1 else None
+    return [_enqueue(_create(user, a, Job.SATELLITE, model, params, batch=batch), run_satellite) for a in assets]
 
 
 def cancel_job(job: Job):

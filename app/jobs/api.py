@@ -8,7 +8,7 @@ from assets.access import get_asset
 from mlmodels.models import MLModel
 
 from .access import get_job
-from .schemas import DetectParams, KeyframeParams, PanoramaParams, TimelineParams
+from .schemas import DetectParams, KeyframeParams, PanoramaParams, SatelliteParams, TimelineParams
 from .services import JobRejected, cancel_job, create_detect_job, create_keyframe_job, create_panorama_job
 
 router = Router()
@@ -192,3 +192,77 @@ def job_panorama(request, job_id: UUID):
         "warnings": (job.result or {}).get("warnings", []),
         "frames": [{**f, "thumb": url(f"frames/f{f['n']:03d}.jpg")} for f in (job.result or {}).get("frames", [])],
     }
+
+
+class SatelliteIn(Schema):
+    asset_ids: list[UUID]
+    params: SatelliteParams = SatelliteParams()
+
+
+@router.post("/jobs/satellite", response={201: list[JobOut]})
+def start_satellite(request, payload: SatelliteIn):
+    """Tiled (OBB) detection on one or more images, one run each (up to the global batch limit)."""
+    from django.core.exceptions import PermissionDenied
+
+    from assets.models import MediaAsset
+
+    from .services import create_satellite_jobs
+
+    assets = [get_asset(request.user, a, write=True) for a in dict.fromkeys(payload.asset_ids)]
+    if any(a.kind != MediaAsset.IMAGE for a in assets):
+        raise HttpError(400, "Satellite analysis works on images only.")
+    try:
+        return 201, create_satellite_jobs(request.user, assets, payload.params)
+    except JobRejected as exc:
+        raise HttpError(400, str(exc))
+    except PermissionDenied as exc:
+        raise HttpError(403, str(exc))
+
+
+class SatDetectionOut(Schema):
+    id: int
+    class_id: int
+    class_name: str
+    conf: float
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+    angle: float | None
+    polygon: list | None
+    length_m: float | None
+    width_m: float | None
+    lon: float | None
+    lat: float | None
+    geo_polygon: list | None
+
+
+@router.get("/jobs/{uuid:job_id}/satellite", response=list[SatDetectionOut])
+def satellite_detections(request, job_id: UUID, limit: int = 1000, offset: int = 0, class_name: str | None = None):
+    """Detections of a satellite run with rotated outlines, size in metres and coordinates (when available)."""
+    from .models import Job
+
+    job = get_job(request.user, job_id)
+    if job.type != Job.SATELLITE:
+        raise HttpError(404, "Not a satellite run.")
+    qs = job.detections.all().order_by("-conf")
+    if class_name:
+        qs = qs.filter(class_name=class_name)
+    limit = max(1, min(limit, 10000))
+    return qs[offset: offset + limit]
+
+
+@router.get("/jobs/{uuid:job_id}/geojson")
+def satellite_geojson(request, job_id: UUID):
+    """Detections as a GeoJSON FeatureCollection (WGS84). Only for georeferenced images (GeoTIFF)."""
+    from vision.geo import geojson
+
+    from .models import Job
+
+    job = get_job(request.user, job_id)
+    if job.type != Job.SATELLITE or job.status != Job.DONE or not (job.result or {}).get("geo"):
+        raise HttpError(404, "Only finished satellite runs on georeferenced images have GeoJSON.")
+    rows = job.detections.exclude(geo_polygon=None).values("id", "class_id", "class_name", "conf", "angle",
+                                                           "length_m", "width_m", "lon", "lat", "geo_polygon")
+    return geojson(list(rows), {"job_id": str(job.pk), "asset": job.asset.original_name,
+                                "asset_sha256": job.asset.sha256, "model": job.model_snapshot.get("name")})

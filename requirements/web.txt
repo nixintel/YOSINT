@@ -9,3 +9,4 @@ Pillow>=11
 filetype>=1.2
 pydantic>=2.9,<3
 pgvector>=0.3,<0.5
+rasterio>=1.4,<2

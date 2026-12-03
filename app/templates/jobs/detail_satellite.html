@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% load static humanize %}
+{% block title %}Satellite · {{ job.asset.original_name }}{% endblock %}
+{% block content %}
+<p class="small"><a href="{% url 'projects:detail' job.project_id %}">{{ job.project.name }}</a> /
+  <a href="{% url 'assets:detail' job.asset_id %}">{{ job.asset.original_name }}</a></p>
+<div class="row">
+  <h1>Satellite / large image</h1>
+  <span class="badge st-{{ job.status }}">{{ job.get_status_display }}</span>
+  {% if job.device %}<span class="badge {% if job.device != 'cpu' %}gpu{% endif %}">{{ job.device }}</span>{% endif %}
+  <span class="spacer"></span>
+  {% if can_edit and job.is_active %}
+    <form method="post" action="{% url 'jobs:cancel' job.pk %}">{% csrf_token %}<button class="danger">Cancel</button></form>
+  {% endif %}
+  {% if job.batch %}<a class="btn" href="{% url 'jobs:batch' job.batch %}" title="All images analysed together with this one">Whole batch</a>{% endif %}
+  {% if can_edit and not job.is_active %}<a class="btn" href="{% url 'assets:detail' job.asset_id %}?tab=satellite&from={{ job.pk }}">{% if job.batch %}Run this image again{% else %}Run again with changes{% endif %}</a>{% endif %}
+  {% if job.status == 'done' %}
+    <a class="btn" href="{% url 'jobs:output' job.pk 'annotated' %}?download=1" title="Outlines drawn on the image{% if job.result.annotated_scale < 1 %} (reduced to {% widthratio job.result.annotated_scale 1 100 %}%){% endif %}">Annotated image</a>
+    <a class="btn" href="{% url 'jobs:export' job.pk 'csv' %}">CSV</a>
+    <a class="btn" href="{% url 'jobs:export' job.pk 'json' %}">JSON (with settings)</a>
+    {% if has_crops %}<a class="btn primary download" href="{% url 'jobs:cutouts-zip' job.pk %}" title="Every detected object as its own image, in a folder per class, with a CSV/JSON list">⬇ Download cut-outs{% if job.result.crops %} ({{ job.result.crops|intcomma }}){% endif %} · ZIP</a>{% endif %}
+    {% if has_geo %}<a class="btn primary" href="{% url 'jobs:geojson' job.pk %}" title="Opens in QGIS, Google Earth Pro, geojson.io…">GeoJSON</a>{% endif %}
+  {% endif %}
+</div>
+
+{% if job.is_active %}
+<div class="panel" id="job-live" data-url="/api/jobs/{{ job.pk }}">
+  <div class="row"><span data-msg>{{ job.message|default:job.get_status_display }}</span><span class="spacer"></span><span data-pct>{% widthratio job.progress 1 100 %}%</span></div>
+  <div class="progress" style="margin-top:.5rem"><div style="width:{% widthratio job.progress 1 100 %}%"></div></div>
+  {% if job.status == 'queued' %}<p class="small muted">Waiting for a free worker. Jobs run one at a time per worker.</p>{% endif %}
+</div>
+{% elif job.status == 'failed' %}
+<div class="panel"><p class="badge err">Failed</p><pre>{{ job.error }}</pre></div>
+{% endif %}
+
+{% if job.status == 'done' %}
+{% for w in job.result.warnings %}<p class="small"><span class="badge warn">Note</span> {{ w }}</p>{% endfor %}
+
+<div class="panel sat-viewer" data-sat-viewer data-w="{{ job.result.width }}" data-h="{{ job.result.height }}">
+  <div class="row small sat-tools">
+    <button type="button" data-zoom="in" title="Zoom in">+</button>
+    <button type="button" data-zoom="out" title="Zoom out">−</button>
+    <button type="button" data-zoom="fit">Fit</button>
+    <label><input type="checkbox" data-outlines checked> Outlines</label>
+    <span class="spacer"></span>
+    <span class="muted">Scroll to zoom, drag to move, click an outline for details.</span>
+  </div>
+  <div class="row small sat-legend" data-legend></div>
+  <div class="sat-frame" data-frame tabindex="0" aria-label="Image with detections; use + and − to zoom">
+    <div class="sat-stage" data-stage>
+      <img src="{% url 'jobs:output' job.pk 'view' %}" alt="{{ job.asset.original_name }}" draggable="false">
+      <svg data-svg viewBox="0 0 {{ job.result.width }} {{ job.result.height }}" preserveAspectRatio="none" aria-hidden="true"></svg>
+    </div>
+    <div class="sat-info" data-info hidden></div>
+  </div>
+</div>
+{{ overlay|json_script:"sat-overlay" }}
+
+<div class="row" style="align-items:flex-start">
+  <div class="panel" style="flex:2;min-width:320px">
+    <h2 style="margin-top:0">Found</h2>
+    {% if job.result.classes %}
+    <table>
+      <thead><tr><th>Class</th><th>Objects</th><th>Best conf</th></tr></thead>
+      <tbody>
+      {% for c in job.result.classes %}
+        <tr><td><a href="?class={{ c.class_name|urlencode }}#detections">{{ c.class_name }}</a></td><td>{{ c.detections|intcomma }}</td><td>{{ c.max_conf }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted">Nothing found. Try a lower confidence, smaller tiles, or check the ground resolution suits the model (the built-in one expects roughly 0.1–4.5 m per pixel).</p>{% endif %}
+  </div>
+  <div class="panel" style="flex:1;min-width:280px">
+    <h2 style="margin-top:0">Image and run</h2>
+    <dl class="kv small">
+      <dt>Image</dt><dd>{{ job.result.width|intcomma }} × {{ job.result.height|intcomma }} px</dd>
+      {% if job.result.geo %}
+      <dt>Map projection</dt><dd>{{ job.result.geo.crs_name }}{% if job.result.geo.epsg %} (EPSG:{{ job.result.geo.epsg }}){% endif %}</dd>
+      <dt>Centre</dt><dd class="mono">{{ job.result.geo.centre_lonlat.1|floatformat:6 }}, {{ job.result.geo.centre_lonlat.0|floatformat:6 }}</dd>
+      {% endif %}
+      <dt>Ground resolution</dt><dd>{% if job.result.gsd_m %}{{ job.result.gsd_m|floatformat:3 }} m/pixel ({% if job.result.gsd_source == 'geotiff' %}from the GeoTIFF{% else %}entered by you{% endif %}){% else %}unknown{% endif %}</dd>
+      <dt>Model</dt><dd>{{ job.model_snapshot.name }} ({% if job.result.model_task == 'obb' %}rotated boxes{% else %}upright boxes{% endif %})</dd>
+      <dt>Confidence</dt><dd>{{ job.params.conf }} · {{ job.params.imgsz }} px</dd>
+      <dt>Tiles</dt><dd>{% if job.result.tiles %}{{ job.result.tile_grid.0 }} × {{ job.result.tile_grid.1 }} = {{ job.result.tiles }} of {{ job.params.tile_size }} px, overlap {{ job.params.tile_overlap }}{% if job.params.full_image_pass %}, plus a whole-image pass{% endif %}{% else %}none (one pass){% endif %}</dd>
+      <dt>Duplicates merged</dt><dd>{{ job.result.merged_away|intcomma }} of {{ job.result.raw_detections|intcomma }} raw detections</dd>
+      <dt>Took</dt><dd>{{ job.duration_s|floatformat:1 }} s on {{ job.device }}</dd>
+    </dl>
+    <details style="margin-top:.75rem"><summary>Exact settings (JSON)</summary><pre>{{ params_json }}</pre></details>
+    {% if geo_json %}<details><summary>Georeferencing</summary><pre>{{ geo_json }}</pre></details>{% endif %}
+  </div>
+</div>
+
+<div class="panel" id="detections">
+  <div class="row">
+    <h2 style="margin:0">Detections</h2>
+    {% if has_crops %}
+    <div class="tabs" style="margin:0">
+      <a href="?{% if cls %}class={{ cls|urlencode }}{% endif %}#detections" class="{% if view == 'table' %}active{% endif %}">Table</a>
+      <a href="?{% if cls %}class={{ cls|urlencode }}&{% endif %}view=cutouts#detections" class="{% if view == 'cutouts' %}active{% endif %}">Cut-outs</a>
+    </div>
+    {% endif %}
+    <span class="spacer"></span>
+    <span class="small muted">Show:</span>
+    <a class="badge {% if not cls %}ok{% endif %}" href="?{% if view == 'cutouts' %}view=cutouts{% endif %}#detections">all</a>
+    {% for c in job.result.classes %}<a class="badge {% if cls == c.class_name %}ok{% endif %}" href="?class={{ c.class_name|urlencode }}{% if view == 'cutouts' %}&view=cutouts{% endif %}#detections">{{ c.class_name }} · {{ c.detections }}</a>{% endfor %}
+  </div>
+  {% if not has_crops %}<p class="small muted" style="margin:.5rem 0 0">This run was made before cut-outs existed. Run it again to get each object as a separate image.</p>{% endif %}
+  {% if page.object_list %}
+  {% if view == 'cutouts' %}
+  <div class="row small cutout-bar">
+    <span>Each detected object saved as its own image, cut from the full-resolution original.</span>
+    <span class="spacer"></span>
+    <a class="btn primary download" href="{% url 'jobs:cutouts-zip' job.pk %}">⬇ Download all cut-outs (ZIP)</a>
+  </div>
+  <div class="grid cutout-grid" style="margin-top:.75rem">
+    {% for d in page.object_list %}
+    <div class="card" data-row="{{ d.id }}">
+      <a class="thumb" href="{% url 'jobs:file' job.pk d.crop %}" target="_blank" rel="noopener" title="Open the full-resolution cut-out"><img src="{% url 'jobs:file' job.pk d.crop %}" loading="lazy" alt="{{ d.class_name }} {{ d.conf|floatformat:2 }}"></a>
+      <div class="body small">
+        <div class="row" style="gap:.3rem"><strong>{{ d.class_name }}</strong><span class="muted">{{ d.conf|floatformat:2 }}</span><span class="spacer"></span><a href="#" data-zoom-to="{{ d.id }}" title="Show it on the image">Show</a></div>
+        <div class="muted">{% if d.length_m is not None %}{{ d.length_m|floatformat:1 }} × {{ d.width_m|floatformat:1 }} m{% else %}{{ d.len_px|floatformat:0 }} × {{ d.wid_px|floatformat:0 }} px{% endif %} · #{{ d.id }}</div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <table class="small" style="margin-top:.75rem">
+    <thead><tr><th>#</th><th>Class</th><th>Conf</th><th title="Of the rotated box">Size{% if has_size %} (m){% else %} (px){% endif %}</th><th title="Rotation of the box. A box has no front, so 30° and 210° look the same.">Rotation</th>{% if has_geo %}<th>Latitude, longitude</th>{% endif %}<th></th></tr></thead>
+    <tbody>
+    {% for d in page.object_list %}
+      <tr data-row="{{ d.id }}">
+        <td class="muted">{{ d.id }}</td>
+        <td>{{ d.class_name }}</td>
+        <td>{{ d.conf|floatformat:2 }}</td>
+        <td>{% if d.length_m is not None %}{{ d.length_m|floatformat:1 }} × {{ d.width_m|floatformat:1 }}{% else %}{{ d.len_px|floatformat:0 }} × {{ d.wid_px|floatformat:0 }}{% endif %}</td>
+        <td>{% if d.angle is not None %}{{ d.angle|floatformat:0 }}°{% endif %}</td>
+        {% if has_geo %}<td class="mono">{% if d.lat is not None %}{{ d.lat|floatformat:6 }}, {{ d.lon|floatformat:6 }}{% endif %}</td>{% endif %}
+        <td><a href="#" data-zoom-to="{{ d.id }}">Show</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  <div class="row small" style="margin-top:.75rem">
+    {% if page.has_previous %}<a href="?{% if cls %}class={{ cls|urlencode }}&{% endif %}{% if view == 'cutouts' %}view=cutouts&{% endif %}page={{ page.previous_page_number }}#detections">← Previous</a>{% endif %}
+    <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }} · highest confidence first</span>
+    {% if page.has_next %}<a href="?{% if cls %}class={{ cls|urlencode }}&{% endif %}{% if view == 'cutouts' %}view=cutouts&{% endif %}page={{ page.next_page_number }}#detections">Next →</a>{% endif %}
+  </div>
+  {% else %}<p class="muted">No detections.</p>{% endif %}
+</div>
+{% endif %}
+
+{% if can_edit and not job.is_active %}
+<form method="post" action="{% url 'jobs:delete' job.pk %}" onsubmit="return confirm('Delete this run and its results?');">{% csrf_token %}
+  <button class="danger small">Delete this run</button>
+</form>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/job.js' %}"></script><script src="{% static 'js/satviewer.js' %}"></script>{% endblock %}

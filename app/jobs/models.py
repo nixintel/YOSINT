@@ -14,7 +14,9 @@ class Job(models.Model):
     DETECT = "detect"
     KEYFRAMES = "keyframes"
     PANORAMA = "panorama"
-    TYPES = [(DETECT, "Object detection"), (KEYFRAMES, "Keyframe extraction"), (PANORAMA, "Panorama")]
+    SATELLITE = "satellite"
+    TYPES = [(DETECT, "Object detection"), (KEYFRAMES, "Keyframe extraction"), (PANORAMA, "Panorama"),
+             (SATELLITE, "Satellite / large image")]
 
     QUEUED, RUNNING, CANCELLING = "queued", "running", "cancelling"
     DONE, FAILED, CANCELLED = "done", "failed", "cancelled"
@@ -36,6 +38,8 @@ class Job(models.Model):
     device = models.CharField(max_length=20, blank=True)
     error = models.TextField(blank=True)
     celery_id = models.CharField(max_length=64, blank=True)
+    batch = models.UUIDField(null=True, blank=True, db_index=True,
+                             help_text="Runs started together on several images share this id.")
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
@@ -78,6 +82,14 @@ class Detection(models.Model):
     x2 = models.FloatField()
     y2 = models.FloatField()
     track_id = models.IntegerField(null=True, blank=True)
+    # satellite / large-image runs: rotated outline, map position and real-world size
+    polygon = models.JSONField(null=True, blank=True, help_text="4 corners [[x, y], ...] in image pixels.")
+    angle = models.FloatField(null=True, blank=True, help_text="Rotation of the box in degrees.")
+    lon = models.FloatField(null=True, blank=True)
+    lat = models.FloatField(null=True, blank=True)
+    geo_polygon = models.JSONField(null=True, blank=True, help_text="4 corners [[lon, lat], ...] (WGS84).")
+    length_m = models.FloatField(null=True, blank=True)
+    width_m = models.FloatField(null=True, blank=True)
 
     class Meta:
         ordering = ["frame_idx", "id"]

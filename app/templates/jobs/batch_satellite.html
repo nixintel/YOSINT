@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% load static humanize %}
+{% block title %}Batch · {{ project.name }}{% endblock %}
+{% block content %}
+<p class="small"><a href="{% url 'projects:detail' project.pk %}">← {{ project.name }}</a></p>
+<div class="row" {% if any_active %}data-reload-when-done{% endif %}>
+  <h1 style="margin:0">Satellite batch · {{ jobs|length }} images</h1>
+  <span class="badge {% if n_done == jobs|length %}ok{% endif %}">{{ n_done }} of {{ jobs|length }} done</span>
+  <span class="spacer"></span>
+  {% if n_crops %}<a class="btn primary download" href="{% url 'jobs:batch-cutouts-zip' first.batch %}" title="Every detected object as its own image: a folder per image, then per class, with a CSV/JSON list">⬇ Download all cut-outs ({{ n_crops|intcomma }}) · ZIP</a>{% endif %}
+  {% if can_edit and not any_active %}<a class="btn primary" href="{{ rerun_url }}">Run all again with changes</a>{% endif %}
+</div>
+<p class="small muted">Started {{ first.created_at|naturaltime }} by {{ first.created_by.username|default:"?" }}. Every image used the same settings. {% if any_active %}Runs go one after another; this page updates by itself.{% endif %}</p>
+
+{% if totals %}
+<div class="panel">
+  <h2 style="margin-top:0">Found across all images</h2>
+  <div class="row small">{% for name, n in totals %}<span class="badge">{{ name }} · {{ n|intcomma }}</span>{% endfor %}</div>
+</div>
+{% endif %}
+
+<div class="grid batch-grid">
+  {% for j in jobs %}
+  <div class="card" data-job="{{ j.pk }}" {% if j.is_active %}data-active{% endif %}>
+    <a class="thumb" href="{% url 'jobs:detail' j.pk %}">
+      {% if j.status == 'done' and j.result.outputs.annotated %}<img src="{% url 'jobs:output' j.pk 'annotated' %}" loading="lazy" alt="Detections on {{ j.asset.original_name }}">
+      {% elif j.asset.browser_viewable %}<img src="{% url 'assets:file' j.asset_id %}" loading="lazy" alt="">
+      {% elif j.asset.has_preview %}<img src="{% url 'assets:preview' j.asset_id %}" loading="lazy" alt="">{% endif %}
+    </a>
+    <div class="body">
+      <div class="row" style="gap:.4rem"><strong class="name" title="{{ j.asset.original_name }}">{{ j.asset.original_name }}</strong><span class="spacer"></span>
+        <span class="badge st-{{ j.status }}" data-job-badge>{{ j.get_status_display }}</span></div>
+      <div class="small muted" data-job-pct>{% if j.is_active %}{% widthratio j.progress 1 100 %}%{% if j.message %} · {{ j.message }}{% endif %}{% endif %}</div>
+      <div class="small" data-job-result>
+        {% if j.status == 'done' %}
+          {% for c in j.result.classes %}{{ c.class_name }} {{ c.detections }}{% if not forloop.last %} · {% endif %}{% empty %}nothing found{% endfor %}
+        {% elif j.status == 'failed' %}<span class="muted">{{ j.error|truncatechars:120 }}</span>{% endif %}
+      </div>
+      <div class="small" style="margin-top:.3rem"><a href="{% url 'jobs:detail' j.pk %}">Open</a>{% if j.asset.geo %} · <span class="muted">georeferenced</span>{% endif %}</div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">Settings used</h2>
+  <dl class="kv small">
+    <dt>Model</dt><dd>{{ first.model_snapshot.name }}</dd>
+    <dt>Confidence</dt><dd>{{ first.params.conf }} · {{ first.params.imgsz }} px</dd>
+    <dt>Tiles</dt><dd>{% if first.params.tiling %}{{ first.params.tile_size }} px, overlap {{ first.params.tile_overlap }}{% if first.params.full_image_pass %}, plus a whole-image pass{% endif %}{% else %}off{% endif %}</dd>
+    <dt>Duplicate overlap</dt><dd>{{ first.params.iou }}</dd>
+    <dt>Classes</dt><dd>{% if class_names %}{{ class_names|join:", " }}{% else %}all{% endif %}</dd>
+  </dl>
+  <details style="margin-top:.5rem"><summary>Exact settings (JSON)</summary><pre>{{ params_json }}</pre></details>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/jobstatus.js' %}"></script>{% endblock %}
