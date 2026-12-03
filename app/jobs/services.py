@@ -4,7 +4,7 @@ from django.utils import timezone
 from mlmodels.models import MLModel
 
 from .models import Job
-from .schemas import DetectParams, KeyframeParams
+from .schemas import DetectParams, KeyframeParams, PanoramaParams
 
 DETECT_TASKS = ("detect", "segment")
 
@@ -63,6 +63,28 @@ def create_keyframe_job(user, asset, params: KeyframeParams) -> Job:
     from .tasks import run_keyframes
 
     return _enqueue(_create(user, asset, Job.KEYFRAMES, model, params), run_keyframes)
+
+
+def create_panorama_job(user, asset, params: PanoramaParams) -> Job:
+    """A panorama from a video (frames every interval_s) or from chosen keyframes of a keyframes run."""
+    if not asset.project.can_edit(user):
+        raise PermissionDenied("You have read-only access to this project.")
+    if not asset.is_video:
+        raise JobRejected("Panoramas are made from videos.")
+    if params.source == "keyframes":
+        src = Job.objects.filter(pk=params.keyframe_job_id, asset=asset, type=Job.KEYFRAMES, status=Job.DONE).first()
+        if src is None:
+            raise JobRejected("That keyframes run was not found for this video.")
+        found = set(src.keyframes.filter(number__in=params.keyframes).values_list("number", flat=True))
+        if len(found) < 2:
+            raise JobRejected("Choose at least two keyframes to stitch.")
+        params = params.model_copy(update={"keyframes": sorted(found)})
+    elif asset.duration_s and params.start_s >= asset.duration_s:
+        raise JobRejected(f"The start time is after the end of the video ({asset.duration_s:.1f} s).")
+    model = _resolve_model(user, params.model_id, params.mask_classes if params.mask_objects else [])
+    from .tasks import run_panorama
+
+    return _enqueue(_create(user, asset, Job.PANORAMA, model, params), run_panorama)
 
 
 def cancel_job(job: Job):

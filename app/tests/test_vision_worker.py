@@ -196,3 +196,95 @@ class KeyframesEndToEndTests(TestCase):
         self.assertFalse(crops.filter(embedding=None).exists())
         self.assertEqual(len(crops.first().embedding), 256)
         self.assertEqual(sum(g.size for g in job.crop_groups.all()), crops.count())
+
+
+@unittest.skipUnless(HAS_ML, "worker-only test (needs OpenCV)")
+class PanoramaHelperTests(unittest.TestCase):
+    def test_largest_rectangle(self):
+        import numpy as np
+
+        from vision.panorama import largest_rectangle
+
+        m = np.zeros((10, 12), np.uint8)
+        m[2:8, 1:11] = 1
+        m[0:10, 5] = 1  # a thin column sticking out shouldn't win
+        self.assertEqual(largest_rectangle(m), (1, 2, 10, 6))
+
+    def test_overlay_mask_finds_a_fixed_watermark(self):
+        import cv2
+        import numpy as np
+
+        from vision.panorama import overlay_mask
+
+        from ultralytics.utils import ASSETS
+
+        scene = cv2.resize(cv2.imread(str(Path(ASSETS) / "bus.jpg")), (1200, 1600))[500:900]
+        frames = []
+        for x in range(0, 800, 80):
+            f = scene[:, x:x + 400].copy()
+            cv2.putText(f, "@mark", (20, 370), cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2)
+            frames.append(f)
+        m = overlay_mask(frames)
+        self.assertIsNotNone(m)
+        self.assertEqual(m[360, 60], 0, "the watermark is masked")
+        self.assertEqual(m[100, 200], 255, "the scene is not")
+        self.assertLess((m == 0).mean(), 0.05)
+        self.assertIsNone(overlay_mask([frames[0]] * 8), "a camera that never moves: don't mask the scene")
+
+
+@unittest.skipUnless(HAS_ML, "worker-only test (needs ultralytics)")
+@override_settings(MEDIA_ROOT=TMP, UPLOAD_TMP_DIR=Path(TMP) / "tmp", CELERY_TASK_ALWAYS_EAGER=True)
+class PanoramaEndToEndTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from config.celery import app
+        from ultralytics.utils import ASSETS
+
+        app.conf.task_always_eager = True
+        bus = Path(ASSETS) / "bus.jpg"  # 810 x 1080
+        Path(TMP).mkdir(parents=True, exist_ok=True)
+        cls.pan = Path(TMP) / "pano_pan.mp4"  # a 400x300 window panning right across the picture
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-loop", "1", "-i", str(bus), "-t", "5", "-r", "10",
+                        "-vf", "crop=400:300:x='t*80':y=150", "-pix_fmt", "yuv420p", str(cls.pan)], check=True)
+        cls.flat = Path(TMP) / "pano_flat.mp4"  # nothing to match
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=320x240:d=3:r=10",
+                        "-pix_fmt", "yuv420p", str(cls.flat)], check=True)
+
+    def setUp(self):
+        from assets.services import ingest_upload
+        from mlmodels.tasks import register_bundled
+        from projects.models import Project
+
+        register_bundled()
+        self.user = get_user_model().objects.create_user("p", password="pw-123456!")
+        self.project = Project.objects.create(owner=self.user, name="Pano")
+        self.ingest = lambda p: ingest_upload(self.project, SimpleUploadedFile(p.name, p.read_bytes()), self.user)
+
+    def _run(self, asset, **params):
+        from jobs.schemas import PanoramaParams
+        from jobs.services import create_panorama_job
+
+        job = create_panorama_job(self.user, asset, PanoramaParams(**params))
+        job.refresh_from_db()
+        return job
+
+    def test_pan_is_stitched(self):
+        job = self._run(self.ingest(self.pan), interval_s=0.5, blur_reject=0)
+        self.assertEqual(job.status, "done", job.error)
+        pano = job.panorama
+        self.assertTrue((job.output_dir / "panorama.jpg").is_file())
+        self.assertGreater(pano.width, 600, "wider than one 400 px frame")
+        self.assertLess(pano.width, 1000)
+        self.assertGreater(pano.height, 200)
+        self.assertGreaterEqual(pano.n_frames, 8)
+        statuses = {f["status"] for f in job.result["frames"]}
+        self.assertIn("used", statuses)
+        self.assertTrue((job.output_dir / "frames" / "f001.jpg").is_file())
+        self.assertTrue(any(f["masked_frac"] > 0 for f in job.result["frames"]), "YOLO masked the people")
+
+    def test_featureless_video_fails_with_a_hint(self):
+        job = self._run(self.ingest(self.flat), interval_s=0.5, mask_objects=False)
+        self.assertEqual(job.status, "failed")
+        self.assertTrue(job.result.get("hint"), job.error)
+        self.assertTrue(job.result.get("frames"))

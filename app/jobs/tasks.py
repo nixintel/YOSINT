@@ -233,3 +233,66 @@ def _group_crops(job, device: str, threshold: float) -> int:
         c.embedding = np.asarray(vec, dtype=np.float32).tolist()
     Crop.objects.bulk_update(keep, ["group", "embedding"], batch_size=1000)
     return len(groups)
+
+
+@shared_task(bind=True, name="jobs.run_panorama", acks_late=True)
+def run_panorama(self, job_id: str):
+    import dataclasses
+
+    import cv2
+
+    from vision import panorama as vp
+    from vision.detect import Cancelled
+
+    from .models import Job, Panorama
+
+    job, device = _start(job_id)
+    if job is None:
+        return
+    p = job.params
+    names = {f.name for f in dataclasses.fields(vp.PanoramaParams)}
+    params = vp.PanoramaParams(**{k: v for k, v in p.items() if k in names})
+    params.mask_classes = p.get("mask_classes") or None
+    progress, cancelled = _hooks(job)
+    shutil.rmtree(job.output_dir, ignore_errors=True)
+    infos: list = []
+    try:
+        progress(0.0, "Reading frames")
+        if p.get("source") == "keyframes":
+            src = Job.objects.get(pk=p["keyframe_job_id"])
+            infos, images = [], []
+            for kf in src.keyframes.filter(number__in=p["keyframes"]).order_by("t_s"):
+                img = cv2.imread(str(src.output_dir / kf.image))
+                if img is not None:
+                    infos.append(vp.FrameInfo(n=len(infos) + 1, t=kf.t_s, frame_idx=kf.frame_idx))
+                    images.append(vp.fit_long_edge(img, params.resize_long_edge))
+            params.max_frames = max(params.max_frames, len(images))  # the user chose these frames: use them all
+        else:
+            infos, images = vp.sample_video(Path(settings.MEDIA_ROOT) / job.asset.file.name, params.start_s,
+                                            params.end_s, params.interval_s, params.resize_long_edge, cancelled, progress)
+        weights = job.model.worker_path() if (params.mask_objects and job.model) else None
+        res = vp.make_panorama(infos, images, params, weights, device, job.output_dir, progress, cancelled)
+    except Cancelled:
+        shutil.rmtree(job.output_dir, ignore_errors=True)
+        _finish(job, Job.CANCELLED, message="Cancelled")
+        return
+    except vp.StitchFailed as exc:
+        _finish(job, Job.FAILED, error=str(exc), message="Could not stitch",
+                result={"hint": exc.hint, "frames": [dataclasses.asdict(f) for f in infos]})
+        return
+    except Exception as exc:
+        log.exception("Panorama job %s failed", job_id)
+        _finish(job, Job.FAILED, error=f"{exc.__class__.__name__}: {exc}"[:4000], message="Failed",
+                result={"frames": [dataclasses.asdict(f) for f in infos]})
+        return
+
+    used = sum(1 for f in res.frames if f.status == "used")
+    Panorama.objects.update_or_create(job=job, defaults={"image": "panorama.jpg", "width": res.width,
+                                                         "height": res.height, "n_frames": used})
+    result = {
+        "width": res.width, "height": res.height, "n_frames_read": len(res.frames), "n_frames_used": used,
+        "cropped": res.cropped, "crop_kept": res.crop_kept, "output_scale": res.output_scale,
+        "overlay_masked": res.overlay_masked, "warnings": res.warnings, "seconds": res.seconds,
+        "frames": [dataclasses.asdict(f) for f in res.frames],
+    }
+    _finish(job, Job.DONE, progress=1.0, message="Done", result=result)

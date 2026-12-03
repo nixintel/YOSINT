@@ -53,19 +53,49 @@ def asset_detail(request, pk):
     else:
         form = AssetNotesForm(initial={"notes": asset.notes})
     return render(request, "assets/detail.html", {
-        "asset": asset, "form": form, "can_edit": can_edit, **analysis_context(request.user, asset),
+        "asset": asset, "form": form, "can_edit": can_edit,
+        **analysis_context(request.user, asset, from_job=request.GET.get("from")),
     })
 
 
-def analysis_context(user, asset) -> dict:
+def _prefill(asset, from_job):
+    """Settings of an earlier run on this asset ("run again with changes"), as {type: params}."""
+    import uuid
+
+    from pydantic import ValidationError
+
+    from jobs.models import Job
+    from jobs.schemas import DetectParams, KeyframeParams, PanoramaParams
+
+    try:
+        job = Job.objects.filter(pk=uuid.UUID(str(from_job)), asset=asset).first() if from_job else None
+    except ValueError:
+        return {}
+    schema = {Job.DETECT: DetectParams, Job.KEYFRAMES: KeyframeParams, Job.PANORAMA: PanoramaParams}.get(
+        job.type if job else None)
+    if not schema:
+        return {}
+    try:
+        params = schema(**job.params)
+    except ValidationError:
+        return {}
+    if job.type == Job.PANORAMA:  # always offer the video form; keyframe picks don't carry over
+        params = params.model_copy(update={"source": "video", "keyframe_job_id": None, "keyframes": []})
+    return {job.type: params}
+
+
+def analysis_context(user, asset, from_job=None) -> dict:
     from core.tasks import load_workers
-    from jobs.schemas import IMGSZ_MAX, IMGSZ_MIN, IMGSZ_STEP, detect_defaults, keyframe_defaults
+    from jobs.schemas import (IMGSZ_MAX, IMGSZ_MIN, IMGSZ_STEP, WARP_CHOICES, detect_defaults, keyframe_defaults,
+                              panorama_defaults)
     from jobs.services import detect_models_for, eta_seconds
     from mlmodels.models import MLModel
 
     models = list(detect_models_for(user))
-    defaults = detect_defaults()
-    kf = keyframe_defaults()
+    prefill = _prefill(asset, from_job)
+    defaults = prefill.get("detect") or detect_defaults()
+    kf = prefill.get("keyframes") or keyframe_defaults()
+    pano = prefill.get("panorama") or panorama_defaults()
 
     def pick(model_id):
         m = next((m for m in models if m.pk == model_id), None) or MLModel.default_for("detect")
@@ -77,6 +107,10 @@ def analysis_context(user, asset) -> dict:
         "default_model_id": pick(defaults.model_id),
         "kf": kf,
         "kf_model_id": pick(kf.model_id),
+        "pano": pano,
+        "pano_model_id": pick(pano.model_id),
+        "warp_choices": WARP_CHOICES,
+        "prefilled": next(iter(prefill), None),
         "model_classes": {str(m.pk): m.class_choices() for m in models},
         "defaults": defaults,
         "imgsz_range": (IMGSZ_MIN, IMGSZ_MAX, IMGSZ_STEP),

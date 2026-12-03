@@ -16,10 +16,11 @@ from assets.access import get_asset
 from core.files import serve_file
 
 from .access import get_job
-from .forms import detect_params_from_post, keyframe_params_from_post, timeline_params_from_post
+from .forms import (detect_params_from_post, keyframe_params_from_post, panorama_params_from_post,
+                    timeline_params_from_post)
 from .models import Crop, Job
 from .schemas import TimelineParams, errors_text
-from .services import JobRejected, cancel_job, create_detect_job, create_keyframe_job
+from .services import JobRejected, cancel_job, create_detect_job, create_keyframe_job, create_panorama_job
 from .timeline import compute_and_store_timeline, timeline_payload
 
 OUTPUT_KEYS = {"annotated"}
@@ -61,6 +62,8 @@ def keyframes_create(request, asset_pk):
 @login_required
 def job_detail(request, pk):
     job = get_job(request.user, pk)
+    if job.type == Job.PANORAMA:
+        return panorama_detail(request, job)
     if job.type == Job.KEYFRAMES:
         return keyframes_detail(request, job)
     dets = job.detections.all()
@@ -242,10 +245,11 @@ def keyframes_detail(request, job):
         "params_json": json.dumps(job.params, indent=2), "groups": groups, "singles": singles,
         "loose_crops": loose_crops,
         "show_annotated": request.GET.get("view", "annotated") != "clean",
+        "can_stitch": job.project.can_edit(request.user) and job.status == Job.DONE and job.result.get("n_keyframes", 0) >= 2,
     })
 
 
-_FILE_RE = re.compile(r"^(keyframes/kf\d{4}(_annotated)?|crops/kf\d{4}_\d{2})\.jpg$")
+_FILE_RE = re.compile(r"^(keyframes/kf\d{4}(_annotated)?|crops/kf\d{4}_\d{2}|panorama|frames/f\d{3})\.jpg$")
 
 
 @login_required
@@ -320,3 +324,97 @@ def keyframes_zip(request, pk):
     resp = serve_file(request, Path(tmp.name), content_type="application/zip", download_name=f"{stem}.zip")
     Path(tmp.name).unlink(missing_ok=True)  # the open file handle keeps the data readable (POSIX)
     return resp
+
+
+@login_required
+@require_POST
+def panorama_create(request, asset_pk):
+    asset = get_asset(request.user, asset_pk, write=True)
+    back = reverse("assets:detail", args=[asset.pk]) + "?tab=panorama"
+    try:
+        params = panorama_params_from_post(request.POST)
+        job = create_panorama_job(request.user, asset, params)
+    except ValidationError as exc:
+        messages.error(request, f"Invalid panorama settings: {errors_text(exc)}")
+        return redirect(back)
+    except JobRejected as exc:
+        messages.error(request, str(exc))
+        return redirect(back)
+    return redirect("jobs:detail", pk=job.pk)
+
+
+@login_required
+@require_POST
+def panorama_from_keyframes(request, pk):
+    """Stitch the keyframes ticked on a keyframes run's page (global panorama defaults for the rest)."""
+    from .schemas import panorama_defaults
+
+    src = get_job(request.user, pk, write=True)
+    if src.type != Job.KEYFRAMES or src.status != Job.DONE:
+        raise Http404
+    try:
+        base = panorama_defaults().model_copy(update={"source": "keyframes", "keyframe_job_id": src.pk})
+        params = panorama_params_from_post(request.POST, base=base)
+        job = create_panorama_job(request.user, src.asset, params)
+    except ValidationError as exc:
+        messages.error(request, f"Could not stitch: {errors_text(exc)}")
+        return redirect("jobs:detail", pk=src.pk)
+    except JobRejected as exc:
+        messages.error(request, str(exc))
+        return redirect("jobs:detail", pk=src.pk)
+    return redirect("jobs:detail", pk=job.pk)
+
+
+FRAME_STATUS = {"used": ("ok", "used"), "no_match": ("warn", "didn't match"), "blurry": ("warn", "too blurry"),
+                "skipped": ("", "not needed"), "candidate": ("", "not used")}
+
+
+def panorama_detail(request, job):
+    frames = []
+    for f in (job.result or {}).get("frames") or []:
+        cls, label = FRAME_STATUS.get(f.get("status"), ("", f.get("status")))
+        frames.append({**f, "badge": cls, "label": label, "thumb": f"frames/f{f['n']:03d}.jpg"})
+    pano = getattr(job, "panorama", None) if job.status == Job.DONE else None
+    src_job = None
+    if job.params.get("source") == "keyframes":
+        src_job = Job.objects.filter(pk=job.params.get("keyframe_job_id")).first()
+    return render(request, "jobs/detail_panorama.html", {
+        "job": job, "pano": pano, "frames": frames, "src_job": src_job,
+        "can_edit": job.project.can_edit(request.user), "params_json": json.dumps(job.params, indent=2),
+        "n_masked": sum(1 for f in frames if f.get("masked_frac")),
+    })
+
+
+@login_required
+@require_POST
+def panorama_save_asset(request, pk):
+    """Add the panorama to the project's files, so it can be analysed like any other image."""
+    from django.core.files import File
+
+    from assets.services import ingest_upload
+    from assets.validation import UploadRejected
+
+    job = get_job(request.user, pk, write=True)
+    pano = getattr(job, "panorama", None)
+    if job.type != Job.PANORAMA or pano is None:
+        raise Http404
+    if pano.saved_asset_id:
+        return redirect("assets:detail", pk=pano.saved_asset_id)
+    path = job.output_dir / pano.image
+    if not path.is_file():
+        raise Http404
+    n = Job.objects.filter(asset=job.asset, type=Job.PANORAMA, created_at__lte=job.created_at).count()
+    name = f"{Path(job.asset.original_name).stem}_panorama_{n}.jpg"
+    try:
+        with open(path, "rb") as fh:
+            asset = ingest_upload(job.project, File(fh, name=name), request.user)
+    except UploadRejected as exc:
+        messages.error(request, f"Could not add the panorama: {exc}")
+        return redirect("jobs:detail", pk=job.pk)
+    asset.notes = (f"Panorama stitched from {job.asset.original_name} (sha256 {job.asset.sha256}), "
+                   f"run {job.pk}.")
+    asset.save(update_fields=["notes"])
+    pano.saved_asset = asset
+    pano.save(update_fields=["saved_asset"])
+    messages.success(request, f"Added {name} to the project. You can now run detection on it.")
+    return redirect("assets:detail", pk=asset.pk)

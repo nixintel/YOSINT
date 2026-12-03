@@ -13,7 +13,8 @@ from projects.models import Project
 class Job(models.Model):
     DETECT = "detect"
     KEYFRAMES = "keyframes"
-    TYPES = [(DETECT, "Object detection"), (KEYFRAMES, "Keyframe extraction")]
+    PANORAMA = "panorama"
+    TYPES = [(DETECT, "Object detection"), (KEYFRAMES, "Keyframe extraction"), (PANORAMA, "Panorama")]
 
     QUEUED, RUNNING, CANCELLING = "queued", "running", "cancelling"
     DONE, FAILED, CANCELLED = "done", "failed", "cancelled"
@@ -170,3 +171,19 @@ class Crop(models.Model):
 
     def __str__(self):
         return f"{self.class_name} {self.conf:.2f} in {self.keyframe}"
+
+
+class Panorama(models.Model):
+    """The stitched image of a finished panorama job."""
+
+    job = models.OneToOneField(Job, on_delete=models.CASCADE, related_name="panorama")
+    image = models.CharField(max_length=200, help_text="Path relative to the job's output folder.")
+    width = models.PositiveIntegerField()
+    height = models.PositiveIntegerField()
+    n_frames = models.PositiveIntegerField(help_text="Frames that ended up in the panorama.")
+    saved_asset = models.ForeignKey(MediaAsset, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+                                    help_text="Copy added to the project's files, if any.")
+    notes = models.TextField(blank=True)
+
+    def __str__(self):
+        return f"Panorama {self.width}x{self.height} ({self.job_id})"

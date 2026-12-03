@@ -1,0 +1,174 @@
+{# Panorama fields. Context: pano (PanoramaParams), detect_models, pano_model_id; optional asset (adds time range + classes) #}
+<input type="hidden" name="checkboxes" value="1">
+<h3 class="sub">Which frames</h3>
+<div class="fieldset">
+  {% if asset %}
+  <div>
+    <label for="p-start">From (s)</label>
+    <div class="row" style="gap:.4rem">
+      <input id="p-start" type="number" name="start_s" min="0" max="{{ asset.duration_s|floatformat:2 }}" step="0.01" value="{{ pano.start_s }}" style="max-width:8rem">
+      <button type="button" class="small" data-set-time="start_s" title="Use the current time of the video player above">◷ from player</button>
+    </div>
+    <label for="p-end">To (s)</label>
+    <div class="row" style="gap:.4rem">
+      <input id="p-end" type="number" name="end_s" min="0" max="{{ asset.duration_s|floatformat:2 }}" step="0.01" value="{{ pano.end_s }}" style="max-width:8rem">
+      <button type="button" class="small" data-set-time="end_s" title="Use the current time of the video player above">◷ from player</button>
+    </div>
+    <p class="hint">Pick a stretch where the camera <strong>turns or slides steadily</strong>. 0 = to the end. Play the video above and use "from player".</p>
+  </div>
+  {% endif %}
+  <div>
+    <label for="p-interval">One frame every (s)</label>
+    <div class="range-input" data-decimals="2">
+      <input type="range" min="0.1" max="5" step="0.05" value="{{ pano.interval_s }}" aria-label="Frame interval slider">
+      <input id="p-interval" type="number" name="interval_s" min="0.05" max="60" step="0.05" value="{{ pano.interval_s }}">
+    </div>
+    <p class="hint">Neighbouring frames should overlap by about a third to a half. Fast pans need a shorter interval. {% if asset %}<span data-pano-count></span>{% endif %}</p>
+  </div>
+  <div>
+    <label for="p-max">Use at most this many frames</label>
+    <div class="range-input" data-decimals="0">
+      <input type="range" min="2" max="100" step="1" value="{{ pano.max_frames }}" aria-label="Maximum frames slider">
+      <input id="p-max" type="number" name="max_frames" min="2" max="100" step="1" value="{{ pano.max_frames }}">
+    </div>
+    <p class="hint">If more are sampled, an even spread is kept. More frames = slower.</p>
+  </div>
+  <div>
+    <label for="p-blur">Drop blurry frames</label>
+    <div class="range-input" data-decimals="2">
+      <input type="range" min="0" max="1" step="0.05" value="{{ pano.blur_reject }}" aria-label="Blur filter slider">
+      <input id="p-blur" type="number" name="blur_reject" min="0" max="1" step="0.01" value="{{ pano.blur_reject }}">
+    </div>
+    <p class="hint">Drops frames less than this fraction as sharp as a typical frame in the clip. 0 = keep all.</p>
+  </div>
+  <div>
+    <label for="p-long">Shrink frames to (px, long edge)</label>
+    <input id="p-long" type="number" name="resize_long_edge" min="0" max="4096" step="16" value="{{ pano.resize_long_edge }}">
+    <p class="hint">0 = full size. Smaller is faster and uses less memory.</p>
+  </div>
+</div>
+
+<h3 class="sub">What to ignore when lining frames up</h3>
+<div class="fieldset">
+  <div>
+    <label><input type="checkbox" name="mask_overlays" {% if pano.mask_overlays %}checked{% endif %}> Watermarks, timestamps and logos</label>
+    <p class="hint">Finds text and graphics that stay in the same place while the camera moves. Left in, they make the stitcher think the camera didn't move.</p>
+    <label><input type="checkbox" name="mask_objects" {% if pano.mask_objects %}checked{% endif %}> Moving objects found by YOLO</label>
+    <p class="hint">People and vehicles move on their own, so matching on them misaligns the frames. They can still appear in the picture.</p>
+  </div>
+  <div>
+    <label for="p-model">Model</label>
+    <select id="p-model" name="model_id">
+      {% for m in detect_models %}
+        <option value="{{ m.pk }}" {% if m.pk|stringformat:"s" == pano_model_id %}selected{% endif %}>{{ m.name }}{% if not m.is_bundled %} (uploaded){% endif %}</option>
+      {% endfor %}
+    </select>
+    {% if asset %}
+    <input type="hidden" name="mask_classes_sent" value="1">
+    <label for="p-classes">Classes to ignore <a href="#" data-classes-clear class="small">(clear = all)</a></label>
+    <select id="p-classes" name="mask_classes" multiple data-classes data-selected="{{ pano.mask_classes|join:',' }}"></select>
+    {% endif %}
+  </div>
+  <div>
+    <label for="p-mconf">Confidence threshold</label>
+    <div class="range-input" data-decimals="2">
+      <input type="range" min="0" max="1" step="0.01" value="{{ pano.mask_conf }}" aria-label="Mask confidence slider">
+      <input id="p-mconf" type="number" name="mask_conf" min="0" max="1" step="0.01" value="{{ pano.mask_conf }}">
+    </div>
+    <label for="p-mpad">Padding around objects</label>
+    <div class="range-input" data-decimals="2">
+      <input type="range" min="0" max="0.5" step="0.01" value="{{ pano.mask_padding }}" aria-label="Mask padding slider">
+      <input id="p-mpad" type="number" name="mask_padding" min="0" max="1" step="0.01" value="{{ pano.mask_padding }}">
+    </div>
+  </div>
+</div>
+
+<h3 class="sub">Stitching</h3>
+<div class="fieldset">
+  <div>
+    <label for="p-mode">Camera movement</label>
+    <select id="p-mode" name="stitch_mode">
+      <option value="panorama" {% if pano.stitch_mode == 'panorama' %}selected{% endif %}>Turning on the spot (panorama)</option>
+      <option value="scans" {% if pano.stitch_mode == 'scans' %}selected{% endif %}>Sliding over a flat scene (scans: drone, top-down)</option>
+    </select>
+    <p class="hint">The most important choice. A camera that walks forwards fits neither: expect ghosting.</p>
+  </div>
+  <div>
+    <label><input type="checkbox" name="crop_borders" {% if pano.crop_borders %}checked{% endif %}> Crop the ragged black border</label>
+    <label for="p-maxmp">Largest result (megapixels)</label>
+    <input id="p-maxmp" type="number" name="max_output_mp" min="1" max="200" step="1" value="{{ pano.max_output_mp|floatformat:0 }}">
+    <p class="hint">The result is shrunk to fit. Large panoramas need a lot of memory while blending.</p>
+  </div>
+</div>
+
+<details class="advanced">
+  <summary>Advanced (OpenCV stitcher settings)</summary>
+  <div class="fieldset">
+    <div>
+      <label for="p-feat">Feature finder</label>
+      <select id="p-feat" name="features">
+        <option value="sift" {% if pano.features == 'sift' %}selected{% endif %}>SIFT (more reliable)</option>
+        <option value="orb" {% if pano.features == 'orb' %}selected{% endif %}>ORB (faster)</option>
+      </select>
+      <label for="p-mc">Match strictness</label>
+      <input id="p-mc" type="number" name="match_conf" min="0" max="1" step="0.01" value="{{ pano.match_conf }}">
+      <p class="hint">0 = automatic (0.65 for SIFT, 0.3 for ORB). Lower accepts weaker matches.</p>
+    </div>
+    <div>
+      <label for="p-ct">Confidence to include a frame</label>
+      <div class="range-input" data-decimals="2">
+        <input type="range" min="0.1" max="3" step="0.05" value="{{ pano.conf_thresh }}" aria-label="Stitch confidence slider">
+        <input id="p-ct" type="number" name="conf_thresh" min="0.1" max="3" step="0.05" value="{{ pano.conf_thresh }}">
+      </div>
+      <p class="hint">Lower (e.g. 0.5–0.8) if frames are left out as "didn't match".</p>
+    </div>
+    <div>
+      <label for="p-warp">Projection</label>
+      <select id="p-warp" name="warp">
+        {% for v, label in warp_choices %}<option value="{{ v }}" {% if pano.warp == v %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <label for="p-wave">Straighten the horizon</label>
+      <select id="p-wave" name="wave_correct">
+        <option value="horiz" {% if pano.wave_correct == 'horiz' %}selected{% endif %}>Horizontal pan</option>
+        <option value="vert" {% if pano.wave_correct == 'vert' %}selected{% endif %}>Vertical tilt</option>
+        <option value="no" {% if pano.wave_correct == 'no' %}selected{% endif %}>Off</option>
+      </select>
+    </div>
+    <div>
+      <label for="p-seam">Seams</label>
+      <select id="p-seam" name="seam">
+        <option value="gc_color" {% if pano.seam == 'gc_color' %}selected{% endif %}>Graph cut, colour (avoids cutting through objects)</option>
+        <option value="gc_colorgrad" {% if pano.seam == 'gc_colorgrad' %}selected{% endif %}>Graph cut, colour + edges</option>
+        <option value="dp_color" {% if pano.seam == 'dp_color' %}selected{% endif %}>Dynamic programming, colour (faster)</option>
+        <option value="dp_colorgrad" {% if pano.seam == 'dp_colorgrad' %}selected{% endif %}>Dynamic programming, colour + edges</option>
+        <option value="voronoi" {% if pano.seam == 'voronoi' %}selected{% endif %}>Voronoi (fastest)</option>
+        <option value="no" {% if pano.seam == 'no' %}selected{% endif %}>None</option>
+      </select>
+      <label for="p-exp">Brightness matching</label>
+      <select id="p-exp" name="expos_comp">
+        <option value="gain_blocks" {% if pano.expos_comp == 'gain_blocks' %}selected{% endif %}>Gain, in blocks</option>
+        <option value="gain" {% if pano.expos_comp == 'gain' %}selected{% endif %}>Gain, whole frame</option>
+        <option value="channels" {% if pano.expos_comp == 'channels' %}selected{% endif %}>Per colour channel</option>
+        <option value="channels_blocks" {% if pano.expos_comp == 'channels_blocks' %}selected{% endif %}>Per colour channel, in blocks</option>
+        <option value="no" {% if pano.expos_comp == 'no' %}selected{% endif %}>Off</option>
+      </select>
+    </div>
+    <div>
+      <label for="p-blend">Blending</label>
+      <select id="p-blend" name="blend">
+        <option value="multiband" {% if pano.blend == 'multiband' %}selected{% endif %}>Multi-band (smoothest)</option>
+        <option value="feather" {% if pano.blend == 'feather' %}selected{% endif %}>Feather (faster)</option>
+        <option value="no" {% if pano.blend == 'no' %}selected{% endif %}>None (hard seams)</option>
+      </select>
+      <label for="p-bs">Blend strength</label>
+      <input id="p-bs" type="number" name="blend_strength" min="0" max="100" step="0.5" value="{{ pano.blend_strength }}">
+    </div>
+    <div>
+      <label for="p-reg">Matching resolution (megapixels)</label>
+      <input id="p-reg" type="number" name="registration_resol" min="0.1" max="3" step="0.05" value="{{ pano.registration_resol }}">
+      <label for="p-sr">Seam resolution (megapixels)</label>
+      <input id="p-sr" type="number" name="seam_resol" min="0.02" max="1" step="0.01" value="{{ pano.seam_resol }}">
+      <p class="hint">Higher matching resolution finds more detail but is slower.</p>
+    </div>
+  </div>
+</details>

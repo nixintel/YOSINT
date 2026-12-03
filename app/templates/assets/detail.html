@@ -26,9 +26,11 @@
     <div class="tabs" role="tablist" style="margin:0">
       <a href="?tab=detect" data-tab="detect" role="tab">Object detection</a>
       <a href="?tab=keyframes" data-tab="keyframes" role="tab">Keyframes</a>
+      <a href="?tab=panorama" data-tab="panorama" role="tab">Panorama</a>
     </div>
     {% endif %}
   </div>
+  {% if prefilled %}<p class="small"><span class="badge ok">Settings copied from an earlier run</span> Change what you need and run again. <a href="?tab={{ prefilled }}">Back to the defaults</a></p>{% endif %}
   {% if detect_models %}
   <div data-panel="detect">
     <p class="small muted">Find and label objects{% if asset.is_video %} in every frame, with tracking and a timeline{% endif %}.</p>
@@ -62,6 +64,17 @@
       </div>
     </form>
   </div>
+  <div data-panel="panorama" hidden>
+    <p class="small muted">Join frames from a panning or sweeping camera into one wide picture. Works best when the camera turns on the spot (or a drone slides over the ground) and the scene itself is still. To stitch particular moments, tick them on a keyframes run's page instead.</p>
+    <form method="post" action="{% url 'jobs:panorama-create' asset.pk %}" data-analyse data-duration="{{ asset.duration_s|default:0|stringformat:'f' }}">
+      {% csrf_token %}
+      {% include "jobs/_panorama_fields.html" %}
+      <div class="row" style="margin-top:1rem">
+        <button class="primary" type="submit">Make panorama</button>
+        <span class="small muted">Usually under a minute for 30 frames.</span>
+      </div>
+    </form>
+  </div>
   {% endif %}
   {{ model_classes|json_script:"model-classes" }}
   {% else %}
@@ -79,11 +92,11 @@
     {% for j in jobs %}
       <tr>
         <td class="small">{{ j.created_at|naturaltime }}<div class="muted">{{ j.created_by.username }}</div></td>
-        <td class="small">{{ j.model_snapshot.name|default:"?" }}</td>
         <td class="small">{{ j.get_type_display }}</td>
-        <td class="small muted">conf {{ j.params.conf }} · {{ j.params.imgsz }} px{% if j.type == "keyframes" %} · every {{ j.params.check_every_n }} · cooldown {{ j.params.cooldown_s }} s{% if j.params.use_motion %} · motion{% endif %}{% elif asset.is_video %} · every {{ j.params.vid_stride }}{% if j.params.track %} · tracked{% endif %}{% endif %}</td>
+        <td class="small">{{ j.model_snapshot.name|default:"?" }}</td>
+        <td class="small muted">{% if j.type == "panorama" %}{% if j.params.source == "keyframes" %}{{ j.params.keyframes|length }} keyframes{% else %}{{ j.params.start_s }}–{% if j.params.end_s %}{{ j.params.end_s }}{% else %}end{% endif %} s · every {{ j.params.interval_s }} s{% endif %} · {{ j.params.stitch_mode }}{% if j.params.mask_objects %} · masked{% endif %}{% else %}conf {{ j.params.conf }} · {{ j.params.imgsz }} px{% endif %}{% if j.type == "keyframes" %} · every {{ j.params.check_every_n }} · cooldown {{ j.params.cooldown_s }} s{% if j.params.use_motion %} · motion{% endif %}{% elif j.type == "detect" and asset.is_video %} · every {{ j.params.vid_stride }}{% if j.params.track %} · tracked{% endif %}{% endif %}</td>
         <td><span class="badge st-{{ j.status }}">{{ j.get_status_display }}</span>{% if j.is_active %} <span class="small muted">{% widthratio j.progress 1 100 %}%</span>{% endif %}</td>
-        <td class="small">{% if j.status == 'done' %}{% if j.type == 'keyframes' %}{{ j.result.n_keyframes }} keyframes{% if j.result.n_groups %} · {{ j.result.n_groups }} groups{% endif %}{% else %}{{ j.result.total_detections }} detections{% endif %}{% endif %}</td>
+        <td class="small">{% if j.status == 'done' %}{% if j.type == 'keyframes' %}{{ j.result.n_keyframes }} keyframes{% if j.result.n_groups %} · {{ j.result.n_groups }} groups{% endif %}{% elif j.type == 'panorama' %}{{ j.result.width }} × {{ j.result.height }} px · {{ j.result.n_frames_used }} frames{% else %}{{ j.result.total_detections }} detections{% endif %}{% endif %}</td>
         <td><a href="{% url 'jobs:detail' j.pk %}">Open</a></td>
       </tr>
     {% endfor %}

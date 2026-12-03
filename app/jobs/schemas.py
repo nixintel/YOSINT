@@ -138,3 +138,84 @@ def keyframe_defaults() -> KeyframeParams:
         return KeyframeParams(**stored)
     except ValidationError:
         return KeyframeParams()
+
+
+# COCO ids of things that usually move: person, bicycle, car, motorcycle, bus, truck
+MOVING_COCO = [0, 1, 2, 3, 5, 7]
+
+
+class PanoramaParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # where the frames come from
+    source: Literal["video", "keyframes"] = "video"
+    keyframe_job_id: UUID | None = Field(None, description="Keyframes run to take frames from (source=keyframes).")
+    keyframes: list[int] = Field(default_factory=list, description="Keyframe numbers to stitch (source=keyframes).")
+    start_s: float = Field(0.0, ge=0, le=86400, description="Start of the stretch to use (s).")
+    end_s: float = Field(0.0, ge=0, le=86400, description="End of the stretch (s); 0 = end of the video.")
+    interval_s: float = Field(1.0, ge=0.05, le=60, description="Take one frame every this many seconds.")
+    max_frames: int = Field(30, ge=2, le=100, description="Use at most this many frames (spread evenly).")
+    blur_reject: float = Field(0.5, ge=0, le=1, description="Drop frames less sharp than this fraction of the median (0 = off).")
+    resize_long_edge: int = Field(1600, ge=0, le=4096, description="Shrink frames to this long edge first (0 = original).")
+    # what to ignore when matching frames
+    model_id: UUID | None = Field(None, description="Detection model used to mask moving objects; empty = yolo26n.pt.")
+    mask_objects: bool = Field(True, description="Ignore detected objects (people, vehicles) when matching frames.")
+    mask_classes: list[int] = Field(default_factory=lambda: list(MOVING_COCO),
+                                    description="Classes to ignore; empty = everything the model detects.")
+    mask_conf: float = Field(0.25, ge=0, le=1)
+    mask_padding: float = Field(0.1, ge=0, le=1)
+    mask_overlays: bool = Field(True, description="Ignore fixed overlays: watermarks, timestamps, logos.")
+    # stitcher
+    stitch_mode: Literal["panorama", "scans"] = Field(
+        "panorama", description="panorama = camera turns on the spot; scans = camera slides over a flat scene (drone).")
+    features: Literal["sift", "orb"] = "sift"
+    match_conf: float = Field(0.0, ge=0, le=1, description="Feature match strictness; 0 = automatic.")
+    conf_thresh: float = Field(1.0, ge=0.1, le=3, description="How sure the stitcher must be to include a frame.")
+    warp: Literal["auto", "spherical", "cylindrical", "plane", "fisheye", "stereographic", "mercator",
+                  "transverseMercator", "affine"] = "auto"
+    wave_correct: Literal["horiz", "vert", "no"] = "horiz"
+    seam: Literal["gc_color", "gc_colorgrad", "dp_color", "dp_colorgrad", "voronoi", "no"] = "gc_color"
+    expos_comp: Literal["gain_blocks", "gain", "channels", "channels_blocks", "no"] = "gain_blocks"
+    blend: Literal["multiband", "feather", "no"] = "multiband"
+    blend_strength: float = Field(5.0, ge=0, le=100)
+    registration_resol: float = Field(0.6, ge=0.1, le=3, description="Megapixels used to find and match features.")
+    seam_resol: float = Field(0.1, ge=0.02, le=1, description="Megapixels used to place seams.")
+    max_output_mp: float = Field(40.0, ge=1, le=200, description="Shrink the result if it would be bigger than this.")
+    crop_borders: bool = Field(True, description="Crop the ragged black border.")
+
+    @field_validator("start_s", "end_s", "interval_s", "blur_reject", "mask_conf", "mask_padding", "match_conf",
+                     "conf_thresh", "blend_strength", "registration_resol", "seam_resol", "max_output_mp", mode="after")
+    @classmethod
+    def _r2(cls, v):
+        return round2(v)
+
+    @field_validator("keyframes", mode="after")
+    @classmethod
+    def _kf(cls, v):
+        return sorted(set(v))
+
+    @model_validator(mode="after")
+    def _check(self):
+        if self.end_s and self.end_s <= self.start_s:
+            raise ValueError("End time must be after the start time (or 0 for the end of the video).")
+        if self.source == "keyframes" and (not self.keyframe_job_id or len(self.keyframes) < 2):
+            raise ValueError("Choose at least two keyframes to stitch.")
+        return self
+
+
+def panorama_defaults() -> PanoramaParams:
+    from sitesettings.models import SiteSettings
+
+    stored = (SiteSettings.load().job_defaults or {}).get("panorama", {})
+    try:
+        return PanoramaParams(**stored)
+    except ValidationError:
+        return PanoramaParams()
+
+
+WARP_CHOICES = [
+    ("auto", "Automatic (spherical; affine for scans)"), ("spherical", "Spherical"),
+    ("cylindrical", "Cylindrical (wide horizontal pans)"), ("plane", "Flat (narrow pans, building fronts)"),
+    ("fisheye", "Fisheye"), ("stereographic", "Stereographic"), ("mercator", "Mercator"),
+    ("transverseMercator", "Transverse Mercator (tall vertical pans)"), ("affine", "Affine (scans)"),
+]

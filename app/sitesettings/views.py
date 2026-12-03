@@ -9,17 +9,21 @@ from .models import SiteSettings
 
 def _sections():
     """section name -> (form parser, fields not stored as defaults, label)."""
-    from jobs.forms import detect_params_from_post, keyframe_params_from_post, timeline_params_from_post
+    from jobs.forms import (detect_params_from_post, keyframe_params_from_post, panorama_params_from_post,
+                            timeline_params_from_post)
 
     return {
         "detect": (detect_params_from_post, {"classes"}, "Detection"),
         "timeline": (timeline_params_from_post, set(), "Timeline"),
         "keyframes": (keyframe_params_from_post, {"classes"}, "Keyframe"),
+        "panorama": (panorama_params_from_post,
+                     {"source", "keyframe_job_id", "keyframes", "start_s", "end_s", "mask_classes"}, "Panorama"),
     }
 
 
 def _context():
-    from jobs.schemas import IMGSZ_MAX, IMGSZ_MIN, IMGSZ_STEP, detect_defaults, keyframe_defaults, timeline_defaults
+    from jobs.schemas import (IMGSZ_MAX, IMGSZ_MIN, IMGSZ_STEP, WARP_CHOICES, detect_defaults, keyframe_defaults,
+                              panorama_defaults, timeline_defaults)
     from jobs.services import DETECT_TASKS
     from mlmodels.models import MLModel
 
@@ -29,10 +33,11 @@ def _context():
         m = next((m for m in models if m.pk == model_id), None) or MLModel.default_for("detect")
         return str(m.pk) if m else ""
 
-    defaults, kf = detect_defaults(), keyframe_defaults()
+    defaults, kf, pano = detect_defaults(), keyframe_defaults(), panorama_defaults()
     return {"defaults": defaults, "kf": kf, "tl_params": timeline_defaults(), "detect_models": models,
             "imgsz_range": (IMGSZ_MIN, IMGSZ_MAX, IMGSZ_STEP),
-            "default_model_id": pick(defaults.model_id), "kf_model_id": pick(kf.model_id)}
+            "default_model_id": pick(defaults.model_id), "kf_model_id": pick(kf.model_id),
+            "pano": pano, "pano_model_id": pick(pano.model_id), "warp_choices": WARP_CHOICES}
 
 
 @staff_member_required

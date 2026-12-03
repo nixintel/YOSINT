@@ -53,3 +53,27 @@ def keyframe_params_from_post(post):
         crop_padding=val("crop_padding", 0.1), group_similar=_on(post, "group_similar"),
         similarity_threshold=val("similarity_threshold", 0.55),
     )
+
+
+def panorama_params_from_post(post, base=None):
+    """`base` (a PanoramaParams) supplies values for fields the form doesn't send (e.g. the short keyframes form)."""
+    from .schemas import PanoramaParams
+
+    data = (base or PanoramaParams()).model_dump()
+    simple = ["start_s", "end_s", "interval_s", "max_frames", "blur_reject", "resize_long_edge", "mask_conf",
+              "mask_padding", "stitch_mode", "features", "match_conf", "conf_thresh", "warp", "wave_correct", "seam",
+              "expos_comp", "blend", "blend_strength", "registration_resol", "seam_resol", "max_output_mp"]
+    for name in simple:
+        v = post.get(name)
+        if v not in (None, ""):
+            data[name] = v
+    if "model_id" in post:
+        data["model_id"] = post.get("model_id") or None
+    if post.get("checkboxes") == "1":  # the full form: unticked boxes are absent from POST, so read them all
+        for name in ("mask_objects", "mask_overlays", "crop_borders"):
+            data[name] = _on(post, name)
+    if post.get("mask_classes_sent") == "1":
+        data["mask_classes"] = [int(c) for c in post.getlist("mask_classes") if str(c).strip().isdigit()]
+    if post.get("keyframes") is not None:
+        data["keyframes"] = [int(n) for n in post.getlist("keyframes") if str(n).strip().isdigit()]
+    return PanoramaParams(**data)

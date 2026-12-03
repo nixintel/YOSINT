@@ -8,8 +8,8 @@ from assets.access import get_asset
 from mlmodels.models import MLModel
 
 from .access import get_job
-from .schemas import DetectParams, KeyframeParams, TimelineParams
-from .services import JobRejected, cancel_job, create_detect_job, create_keyframe_job
+from .schemas import DetectParams, KeyframeParams, PanoramaParams, TimelineParams
+from .services import JobRejected, cancel_job, create_detect_job, create_keyframe_job, create_panorama_job
 
 router = Router()
 
@@ -156,3 +156,39 @@ def job_keyframes(request, job_id: UUID, limit: int = 500, offset: int = 0):
                          "group": c.group.number if c.group else None} for c in kf.crops.all()],
         })
     return out
+
+
+class PanoramaIn(Schema):
+    asset_id: UUID
+    params: PanoramaParams = PanoramaParams()
+
+
+@router.post("/jobs/panorama", response={201: JobOut})
+def start_panorama(request, payload: PanoramaIn):
+    """Stitch a panorama from a video (a frame every interval_s) or from chosen keyframes (source=keyframes)."""
+    asset = get_asset(request.user, payload.asset_id, write=True)
+    try:
+        return 201, create_panorama_job(request.user, asset, payload.params)
+    except JobRejected as exc:
+        raise HttpError(400, str(exc))
+
+
+@router.get("/jobs/{uuid:job_id}/panorama")
+def job_panorama(request, job_id: UUID):
+    """The stitched image and how each frame was used (or why it wasn't)."""
+    from django.urls import reverse
+
+    from .models import Job
+
+    job = get_job(request.user, job_id)
+    if job.type != Job.PANORAMA:
+        raise HttpError(404, "Not a panorama job.")
+    pano = getattr(job, "panorama", None) if job.status == Job.DONE else None
+    url = lambda rel: reverse("jobs:file", args=[job.pk, rel])  # noqa: E731
+    return {
+        "status": job.status, "error": job.error, "hint": (job.result or {}).get("hint"),
+        "image": url(pano.image) if pano else None,
+        "width": pano.width if pano else None, "height": pano.height if pano else None,
+        "warnings": (job.result or {}).get("warnings", []),
+        "frames": [{**f, "thumb": url(f"frames/f{f['n']:03d}.jpg")} for f in (job.result or {}).get("frames", [])],
+    }

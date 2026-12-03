@@ -16,17 +16,51 @@
     var etaEl = form.querySelector("[data-eta]");
     var clear = form.querySelector("[data-classes-clear]");
 
+    var firstFill = true;
     function fillClasses() {
       if (!classSel) return;
-      var keep = {};
+      var keep = {}, keepIds = {};
       Array.prototype.forEach.call(classSel.selectedOptions, function (o) { keep[o.textContent] = true; });
+      if (firstFill && classSel.dataset.selected) {  // initial selection from the server (class ids)
+        classSel.dataset.selected.split(",").forEach(function (id) { if (id !== "") keepIds[id] = true; });
+      }
+      firstFill = false;
       classSel.innerHTML = "";
       (classesData[modelSel.value] || []).forEach(function (pair) {
         var o = document.createElement("option");
-        o.value = pair[0]; o.textContent = pair[1]; o.selected = !!keep[pair[1]];
+        o.value = pair[0]; o.textContent = pair[1]; o.selected = !!(keep[pair[1]] || keepIds[String(pair[0])]);
         classSel.appendChild(o);
       });
     }
+    // "from player" buttons: copy the main video player's current time into a field
+    form.querySelectorAll("[data-set-time]").forEach(function (btn) {
+      btn.addEventListener("click", function (e) {
+        e.preventDefault();
+        var player = document.querySelector(".media-view video");
+        var input = form.querySelector("[name=" + btn.dataset.setTime + "]");
+        if (player && input) {
+          input.value = player.currentTime.toFixed(2);
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      });
+    });
+    // panorama: how many frames the chosen range and interval will sample
+    var countEl = form.querySelector("[data-pano-count]");
+    function updateCount() {
+      if (!countEl) return;
+      var dur = parseFloat(form.dataset.duration || "0");
+      var start = parseFloat(form.querySelector("[name=start_s]").value || "0");
+      var end = parseFloat(form.querySelector("[name=end_s]").value || "0") || dur;
+      var step = parseFloat(form.querySelector("[name=interval_s]").value || "1");
+      var maxF = parseInt(form.querySelector("[name=max_frames]").value || "30", 10);
+      if (!(end > start) || !(step > 0)) { countEl.textContent = ""; return; }
+      var n = Math.floor((end - start) / step + 1e-6) + 1;
+      countEl.textContent = "This samples " + n + " frame" + (n === 1 ? "" : "s") +
+        (n > maxF ? "; an even spread of " + maxF + " will be used." : ".");
+    }
+    form.addEventListener("input", updateCount);
+    form.addEventListener("change", updateCount);
+    updateCount();
     function updateEta() {
       if (!etaEl) return;
       var bench = parseFloat(form.dataset.bench || "0");

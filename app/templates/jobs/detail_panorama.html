@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Panorama · {{ job.asset.original_name }}{% endblock %}
+{% block content %}
+<p class="small"><a href="{% url 'projects:detail' job.project_id %}">{{ job.project.name }}</a> /
+  <a href="{% url 'assets:detail' job.asset_id %}">{{ job.asset.original_name }}</a></p>
+<div class="row">
+  <h1>Panorama</h1>
+  <span class="badge st-{{ job.status }}">{{ job.get_status_display }}</span>
+  {% if job.device %}<span class="badge {% if job.device != 'cpu' %}gpu{% endif %}">{{ job.device }}</span>{% endif %}
+  <span class="spacer"></span>
+  {% if can_edit and job.is_active %}
+    <form method="post" action="{% url 'jobs:cancel' job.pk %}">{% csrf_token %}<button class="danger">Cancel</button></form>
+  {% endif %}
+  {% if can_edit and not job.is_active %}
+    <a class="btn" href="{% url 'assets:detail' job.asset_id %}?tab=panorama&from={{ job.pk }}">Run again with changes</a>
+  {% endif %}
+  {% if pano %}
+    {% if pano.saved_asset_id %}
+      <a class="btn" href="{% url 'assets:detail' pano.saved_asset_id %}">Open as project image</a>
+    {% elif can_edit %}
+      <form method="post" action="{% url 'jobs:panorama-save-asset' job.pk %}">{% csrf_token %}
+        <button type="submit" title="Copy the panorama into the project's files, so you can run detection on it">Add to project as image</button>
+      </form>
+    {% endif %}
+    <a class="btn primary" href="{% url 'jobs:file' job.pk pano.image %}?download=1">Download</a>
+  {% endif %}
+</div>
+
+{% if job.is_active %}
+<div class="panel" id="job-live" data-url="/api/jobs/{{ job.pk }}">
+  <div class="row"><span data-msg>{{ job.message|default:job.get_status_display }}</span><span class="spacer"></span><span data-pct>{% widthratio job.progress 1 100 %}%</span></div>
+  <div class="progress" style="margin-top:.5rem"><div style="width:{% widthratio job.progress 1 100 %}%"></div></div>
+  {% if job.status == 'queued' %}<p class="small muted">Waiting for a free worker. Jobs run one at a time per worker.</p>{% endif %}
+</div>
+{% elif job.status == 'failed' %}
+<div class="panel">
+  <p><span class="badge err">Could not stitch</span> {{ job.error }}</p>
+  {% if job.result.hint %}<p><strong>Try:</strong> {{ job.result.hint }}</p>{% endif %}
+  {% if frames %}<p class="small muted">The frames it tried are below; red areas were ignored when lining frames up.</p>{% endif %}
+</div>
+{% endif %}
+
+{% if pano %}
+<div class="panel pano-view">
+  <a href="{% url 'jobs:file' job.pk pano.image %}" target="_blank" rel="noopener" title="Open at full size">
+    <img src="{% url 'jobs:file' job.pk pano.image %}" alt="Stitched panorama, {{ pano.width }} by {{ pano.height }} pixels">
+  </a>
+  <p class="small muted" style="margin:.5rem 0 0">Click to open at full size ({{ pano.width }} × {{ pano.height }} px). Scroll sideways for wide panoramas.</p>
+</div>
+{% if job.result.warnings %}
+<div class="panel">{% for w in job.result.warnings %}<p class="small" style="margin:.2rem 0"><span class="badge warn">note</span> {{ w }}</p>{% endfor %}</div>
+{% endif %}
+{% endif %}
+
+{% if not job.is_active %}
+<div class="row" style="align-items:flex-start">
+  {% if pano %}
+  <div class="panel" style="flex:2;min-width:320px">
+    <dl class="kv">
+      <dt>Size</dt><dd><strong>{{ pano.width }} × {{ pano.height }} px</strong>{% if job.result.output_scale < 1 %} (at {% widthratio job.result.output_scale 1 100 %}% of full resolution){% endif %}</dd>
+      <dt>Frames</dt><dd>{{ job.result.n_frames_used }} used of {{ job.result.n_frames_read }} read</dd>
+      {% if job.result.cropped %}<dt>Cropped</dt><dd>kept {% widthratio job.result.crop_kept 1 100 %}% of the stitched area (ragged border removed)</dd>{% endif %}
+      {% if job.result.overlay_masked %}<dt>Overlays</dt><dd>found a fixed watermark or overlay ({% widthratio job.result.overlay_masked 1 100 %}% of the frame) and ignored it for matching</dd>{% endif %}
+      <dt>Took</dt><dd>{{ job.duration_s|floatformat:1 }} s on {{ job.device }}</dd>
+    </dl>
+  </div>
+  {% endif %}
+  <div class="panel" style="flex:1;min-width:260px">
+    <dl class="kv small">
+      <dt>Frames from</dt><dd>{% if src_job %}<a href="{% url 'jobs:detail' src_job.pk %}">keyframes run</a> (#{{ job.params.keyframes|join:", #" }}){% else %}{{ job.params.start_s }}–{% if job.params.end_s %}{{ job.params.end_s }}{% else %}end{% endif %} s, every {{ job.params.interval_s }} s{% endif %}</dd>
+      <dt>Mode</dt><dd>{{ job.params.stitch_mode }} · {{ job.params.warp }} · {{ job.params.features|upper }}</dd>
+      <dt>Ignored</dt><dd>{% if job.params.mask_objects %}objects ({{ job.model_snapshot.name }}){% endif %}{% if job.params.mask_objects and job.params.mask_overlays %}, {% endif %}{% if job.params.mask_overlays %}overlays{% endif %}{% if not job.params.mask_objects and not job.params.mask_overlays %}nothing{% endif %}</dd>
+    </dl>
+    <details style="margin-top:.5rem"><summary>Exact settings (JSON)</summary><pre>{{ params_json }}</pre></details>
+  </div>
+</div>
+{% endif %}
+
+{% if frames %}
+<div class="panel">
+  <h2 style="margin-top:0">Frames</h2>
+  <p class="small muted">Every frame that was read, and what happened to it.{% if n_masked %} <span class="mask-key"></span> Red areas were ignored when lining frames up (moving objects, watermarks); they can still appear in the panorama.{% endif %}</p>
+  <div class="grid pano-frames">
+    {% for f in frames %}
+    <div class="card {% if f.status != 'used' %}dim{% endif %}">
+      <a class="thumb" href="{% url 'jobs:file' job.pk f.thumb %}" target="_blank" rel="noopener"><img src="{% url 'jobs:file' job.pk f.thumb %}" loading="lazy" alt="Frame at {{ f.t|floatformat:2 }} s"></a>
+      <div class="body">
+        <div class="row" style="gap:.4rem"><span class="mono">{{ f.t|floatformat:2 }} s</span><span class="spacer"></span><span class="badge {{ f.badge }}">{{ f.label }}</span></div>
+        {% if f.masked_frac %}<div class="small muted">{% widthratio f.masked_frac 1 100 %}% ignored</div>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% if can_edit and not job.is_active %}
+<form method="post" action="{% url 'jobs:delete' job.pk %}" onsubmit="return confirm('Delete this panorama run?');">{% csrf_token %}
+  <button class="danger small">Delete this run</button>
+</form>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/job.js' %}"></script>{% endblock %}
