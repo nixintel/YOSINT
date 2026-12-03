@@ -20,24 +20,49 @@
 
 {% if can_edit %}
 <div class="panel">
-  <h2 style="margin-top:0">Analyse: object detection</h2>
+  <div class="row">
+    <h2 style="margin:0">Analyse</h2>
+    {% if asset.is_video %}
+    <div class="tabs" role="tablist" style="margin:0">
+      <a href="?tab=detect" data-tab="detect" role="tab">Object detection</a>
+      <a href="?tab=keyframes" data-tab="keyframes" role="tab">Keyframes</a>
+    </div>
+    {% endif %}
+  </div>
   {% if detect_models %}
-  <form id="analyse-form" method="post" action="{% url 'jobs:detect-create' asset.pk %}"
-        data-bench="{{ bench_fps|default_if_none:'' }}" data-frames="{% if asset.kind == 'video' %}{{ asset.frame_count|default:1 }}{% else %}1{% endif %}">
-    {% csrf_token %}
-    {% include "jobs/_detect_fields.html" with show_video=asset.is_video %}
-    <div class="fieldset">
-      <div>
-        <label for="f-classes">Only these classes <a href="#" id="classes-clear" class="small">(clear = all)</a></label>
-        <select id="f-classes" name="classes" multiple></select>
-        <p class="hint">Ctrl/Cmd-click to choose several. Leave empty to detect everything the model knows.</p>
+  <div data-panel="detect">
+    <p class="small muted">Find and label objects{% if asset.is_video %} in every frame, with tracking and a timeline{% endif %}.</p>
+    <form method="post" action="{% url 'jobs:detect-create' asset.pk %}" data-analyse data-stride="vid_stride"
+          data-bench="{{ bench_fps|default_if_none:'' }}" data-frames="{% if asset.kind == 'video' %}{{ asset.frame_count|default:1 }}{% else %}1{% endif %}">
+      {% csrf_token %}
+      {% include "jobs/_detect_fields.html" with show_video=asset.is_video %}
+      <div class="fieldset">
+        <div>
+          <label for="f-classes">Only these classes <a href="#" data-classes-clear class="small">(clear = all)</a></label>
+          <select id="f-classes" name="classes" multiple data-classes></select>
+          <p class="hint">Ctrl/Cmd-click to choose several. Leave empty to detect everything the model knows.</p>
+        </div>
       </div>
-    </div>
-    <div class="row" style="margin-top:1rem">
-      <button class="primary" type="submit">Run detection</button>
-      <span class="small muted">Estimated time: <span id="eta">…</span></span>
-    </div>
-  </form>
+      <div class="row" style="margin-top:1rem">
+        <button class="primary" type="submit">Run detection</button>
+        <span class="small muted">Estimated time: <span data-eta>…</span></span>
+      </div>
+    </form>
+  </div>
+  {% if asset.is_video %}
+  <div data-panel="keyframes" hidden>
+    <p class="small muted">Save the moments when objects appear in an area you choose, as still images. Optionally cut out each object and group the ones that look alike.</p>
+    <form method="post" action="{% url 'jobs:keyframes-create' asset.pk %}" data-analyse data-stride="check_every_n"
+          data-eta-prefix="up to " data-bench="{{ bench_fps|default_if_none:'' }}" data-frames="{{ asset.frame_count|default:1 }}">
+      {% csrf_token %}
+      {% include "jobs/_keyframe_fields.html" %}
+      <div class="row" style="margin-top:1rem">
+        <button class="primary" type="submit">Extract keyframes</button>
+        <span class="small muted">Estimated time: <span data-eta>…</span> (much less when motion gating skips quiet frames)</span>
+      </div>
+    </form>
+  </div>
+  {% endif %}
   {{ model_classes|json_script:"model-classes" }}
   {% else %}
   <p class="muted">No detection models are ready yet. The worker registers the built-in models when it starts; check <a href="{% url 'status' %}">System status</a>.</p>
@@ -49,15 +74,16 @@
   <h2 style="margin-top:0">Analysis runs</h2>
   {% if jobs %}
   <table>
-    <thead><tr><th>Started</th><th>Model</th><th>Settings</th><th>Status</th><th>Found</th><th></th></tr></thead>
+    <thead><tr><th>Started</th><th>Type</th><th>Model</th><th>Settings</th><th>Status</th><th>Result</th><th></th></tr></thead>
     <tbody>
     {% for j in jobs %}
       <tr>
         <td class="small">{{ j.created_at|naturaltime }}<div class="muted">{{ j.created_by.username }}</div></td>
         <td class="small">{{ j.model_snapshot.name|default:"?" }}</td>
-        <td class="small muted">conf {{ j.params.conf }} · {{ j.params.imgsz }} px{% if asset.is_video %} · every {{ j.params.vid_stride }}{% if j.params.track %} · tracked{% endif %}{% endif %}</td>
+        <td class="small">{{ j.get_type_display }}</td>
+        <td class="small muted">conf {{ j.params.conf }} · {{ j.params.imgsz }} px{% if j.type == "keyframes" %} · every {{ j.params.check_every_n }} · cooldown {{ j.params.cooldown_s }} s{% if j.params.use_motion %} · motion{% endif %}{% elif asset.is_video %} · every {{ j.params.vid_stride }}{% if j.params.track %} · tracked{% endif %}{% endif %}</td>
         <td><span class="badge st-{{ j.status }}">{{ j.get_status_display }}</span>{% if j.is_active %} <span class="small muted">{% widthratio j.progress 1 100 %}%</span>{% endif %}</td>
-        <td class="small">{% if j.status == 'done' %}{{ j.result.total_detections }} detections{% endif %}</td>
+        <td class="small">{% if j.status == 'done' %}{% if j.type == 'keyframes' %}{{ j.result.n_keyframes }} keyframes{% if j.result.n_groups %} · {{ j.result.n_groups }} groups{% endif %}{% else %}{{ j.result.total_detections }} detections{% endif %}{% endif %}</td>
         <td><a href="{% url 'jobs:detail' j.pk %}">Open</a></td>
       </tr>
     {% endfor %}
@@ -98,4 +124,5 @@
 {% block scripts %}
 <script src="{% static 'js/range-input.js' %}"></script>
 <script src="{% static 'js/analyse.js' %}"></script>
+<script src="{% static 'js/watchzone.js' %}"></script>
 {% endblock %}

@@ -26,3 +26,30 @@ def timeline_params_from_post(post):
         stitch_gap_s=post.get("stitch_gap_s") or 0,
         stitch_dist=post.get("stitch_dist") or 0,
     )
+
+
+def _on(post, name) -> bool:
+    return post.get(name) in ("on", "1", "true", "True")
+
+
+def keyframe_params_from_post(post):
+    from .schemas import KeyframeParams
+
+    def val(name, default):
+        v = post.get(name)
+        return default if v in (None, "") else v
+
+    return KeyframeParams(
+        model_id=post.get("model_id") or None,
+        conf=val("conf", 0.5), imgsz=val("imgsz", 640),
+        zone_left=val("zone_left", 0), zone_top=val("zone_top", 0),
+        zone_right=val("zone_right", 1), zone_bottom=val("zone_bottom", 1),
+        use_motion=_on(post, "use_motion"), motion_method=val("motion_method", "mog2"),
+        min_motion_area=val("min_motion_area", 500), check_every_n=val("check_every_n", 2),
+        cooldown_s=val("cooldown_s", 3), max_keyframes=val("max_keyframes", 500),
+        dedupe_hamming=val("dedupe_hamming", 6),
+        classes=[int(c) for c in post.getlist("classes") if str(c).strip().isdigit()],
+        save_annotated=_on(post, "save_annotated"), save_crops=_on(post, "save_crops"),
+        crop_padding=val("crop_padding", 0.1), group_similar=_on(post, "group_similar"),
+        similarity_threshold=val("similarity_threshold", 0.55),
+    )

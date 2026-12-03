@@ -5,6 +5,10 @@ from . import views
 app_name = "jobs"
 urlpatterns = [
     path("detect/<uuid:asset_pk>/", views.detect_create, name="detect-create"),
+    path("keyframes/<uuid:asset_pk>/", views.keyframes_create, name="keyframes-create"),
+    path("<uuid:pk>/file/<path:path>", views.job_file, name="file"),
+    path("<uuid:pk>/keyframes.zip", views.keyframes_zip, name="keyframes-zip"),
+    path("crop/<int:crop_id>/similar/", views.crop_similar, name="crop-similar"),
     path("<uuid:pk>/", views.job_detail, name="detail"),
     path("<uuid:pk>/output/<str:key>/", views.job_output, name="output"),
     path("<uuid:pk>/export.<str:fmt>", views.job_export, name="export"),

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Similar objects{% endblock %}
+{% block content %}
+<p class="small"><a href="{% url 'jobs:detail' crop.job_id %}">← Back to the keyframes run</a></p>
+<h1>Objects that look like this {{ crop.class_name }}</h1>
+<div class="row" style="align-items:flex-start">
+  <div class="panel" style="flex:0 0 auto">
+    <img class="similar-ref" src="{% url 'jobs:file' crop.job_id crop.image %}" alt="Reference cut-out">
+    <p class="small muted">{{ crop.job.asset.original_name }}<br>keyframe #{{ crop.keyframe.number }} · {{ crop.keyframe.t_s|floatformat:1 }} s · conf {{ crop.conf|floatformat:2 }}</p>
+  </div>
+  <div class="panel" style="flex:1">
+    <div class="row">
+      <span class="small muted">Closest matches across this project, most similar first.</span><span class="spacer"></span>
+      {% if same_class %}<a class="small" href="?all=1">Include other classes</a>{% else %}<a class="small" href="?">Only {{ crop.class_name }}</a>{% endif %}
+    </div>
+    <div class="similar-grid">
+      {% for c in similar %}
+      <a href="{% url 'jobs:crop-similar' c.pk %}" title="{{ c.job.asset.original_name }} · {{ c.keyframe.t_s|floatformat:1 }} s">
+        <img src="{% url 'jobs:file' c.job_id c.image %}" loading="lazy" alt="{{ c.class_name }}">
+        <span class="small mono">{{ c.distance|floatformat:2 }}</span>
+        <span class="small muted">{{ c.keyframe.t_s|floatformat:1 }} s{% if c.job_id != crop.job_id %} · other run{% endif %}</span>
+      </a>
+      {% empty %}<p class="muted">No other objects with appearance data in this project yet.</p>{% endfor %}
+    </div>
+    <p class="small muted">The number is the cosine distance: 0 = identical; lower is more alike.</p>
+  </div>
+</div>
+{% endblock %}

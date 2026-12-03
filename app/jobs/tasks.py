@@ -93,3 +93,143 @@ def run_detect(self, job_id: str):
 
     Job.objects.filter(pk=job.pk).update(status=Job.DONE, progress=1.0, message="Done", result=result,
                                          finished_at=timezone.now())
+
+
+def _start(job_id: str):
+    """Mark a queued job as running. Returns (job, device) or (None, None) if it should not run."""
+    from vision.device import resolve_device
+
+    from .models import Job
+
+    job = Job.objects.select_related("asset", "model", "project").get(pk=job_id)
+    if job.status != Job.QUEUED:
+        return None, None
+    device = resolve_device()
+    Job.objects.filter(pk=job.pk).update(status=Job.RUNNING, started_at=timezone.now(), device=device,
+                                         message="Loading model", progress=0.0)
+    return job, device
+
+
+def _hooks(job):
+    from .models import Job
+
+    def progress(frac, msg):
+        Job.objects.filter(pk=job.pk, status=Job.RUNNING).update(progress=round(frac, 4), message=msg[:255])
+
+    def cancelled():
+        return Job.objects.filter(pk=job.pk, status=Job.CANCELLING).exists()
+
+    return progress, cancelled
+
+
+def _finish(job, status, **fields):
+    from .models import Job
+
+    Job.objects.filter(pk=job.pk).update(status=status, finished_at=timezone.now(), **fields)
+
+
+@shared_task(bind=True, name="jobs.run_keyframes", acks_late=True)
+def run_keyframes(self, job_id: str):
+    from vision import keyframes as vk
+    from vision.detect import Cancelled
+
+    from .models import Crop, Job, Keyframe
+
+    job, device = _start(job_id)
+    if job is None:
+        return
+    p = job.params
+    params = vk.KeyframeParams(
+        conf=p["conf"], imgsz=p["imgsz"],
+        zone=(p["zone_left"], p["zone_top"], p["zone_right"], p["zone_bottom"]),
+        use_motion=p["use_motion"], motion_method=p["motion_method"], min_motion_area=p["min_motion_area"],
+        check_every_n=p["check_every_n"], cooldown_s=p["cooldown_s"], classes=p.get("classes") or None,
+        max_keyframes=p["max_keyframes"], dedupe_hamming=p["dedupe_hamming"],
+        save_annotated=p["save_annotated"], save_crops=p["save_crops"], crop_padding=p["crop_padding"],
+    )
+    progress, cancelled = _hooks(job)
+    src = Path(settings.MEDIA_ROOT) / job.asset.file.name
+    shutil.rmtree(job.output_dir, ignore_errors=True)
+    try:
+        res = vk.extract_keyframes(src, job.model.worker_path(), params, device, job.output_dir,
+                                   need_crops=p.get("group_similar", False), progress=progress, cancelled=cancelled)
+        Job.objects.filter(pk=job.pk).update(message="Saving keyframes")
+        crop_rows = []
+        for kf in res.keyframes:
+            k = Keyframe.objects.create(
+                job=job, number=kf["number"], frame_idx=kf["frame_idx"], t_s=kf["t"], image=kf["image"],
+                annotated=kf["annotated"] or "", motion_area=kf["motion_area"],
+                classes=sorted({d["class_name"] for d in kf["detections"]}), n_detections=len(kf["detections"]))
+            for d in kf["detections"]:
+                crop_rows.append(Crop(job=job, keyframe=k, class_id=d["class_id"], class_name=d["class_name"][:100],
+                                      conf=d["conf"], bbox=d["bbox"], image=d["crop"] or ""))
+        Crop.objects.bulk_create(crop_rows, batch_size=2000)
+
+        n_groups = 0
+        if p.get("group_similar") and crop_rows:
+            if cancelled():
+                raise Cancelled()
+            Job.objects.filter(pk=job.pk).update(message="Grouping similar objects", progress=0.99)
+            n_groups = _group_crops(job, device, p["similarity_threshold"])
+    except Cancelled:
+        shutil.rmtree(job.output_dir, ignore_errors=True)
+        job.keyframes.all().delete()
+        _finish(job, Job.CANCELLED, message="Cancelled")
+        return
+    except Exception as exc:
+        log.exception("Keyframe job %s failed", job_id)
+        _finish(job, Job.FAILED, error=f"{exc.__class__.__name__}: {exc}"[:4000], message="Failed")
+        return
+
+    per_class: dict[str, int] = {}
+    for kf in res.keyframes:
+        for name in {d["class_name"] for d in kf["detections"]}:
+            per_class[name] = per_class.get(name, 0) + 1
+    result = {
+        "n_keyframes": len(res.keyframes),
+        "n_crops": len(crop_rows),
+        "n_groups": n_groups,
+        "keyframes_per_class": dict(sorted(per_class.items(), key=lambda kv: -kv[1])),
+        "frames_total": res.frames_total,
+        "frames_checked": res.frames_checked,
+        "frames_with_motion": res.frames_with_motion,
+        "frames_detected": res.frames_detected,
+        "stopped_at_max": res.stopped_at_max,
+        "seconds": res.seconds,
+    }
+    _finish(job, Job.DONE, progress=1.0, message="Done", result=result)
+
+
+def _group_crops(job, device: str, threshold: float) -> int:
+    import cv2
+    import numpy as np
+
+    from vision import similarity as vs
+    from vision.weights import DEFAULT_CLS, bundled
+
+    from .models import Crop, CropGroup
+
+    crops = list(job.crops.exclude(image="").order_by("-conf"))
+    images, keep = [], []
+    for c in crops:
+        img = cv2.imread(str(job.output_dir / c.image))
+        if img is not None and img.size:
+            images.append(img)
+            keep.append(c)
+    if not keep:
+        return 0
+    emb = vs.embed_images(images, str(bundled(DEFAULT_CLS)), device)
+    raw = vs.l2norm(emb)
+    labels = vs.group(emb, [c.class_name for c in keep], threshold)
+    groups: dict[int, CropGroup] = {}
+    members: dict[int, list] = {}
+    for c, g in zip(keep, labels):
+        members.setdefault(g, []).append(c)
+    for g, cs in sorted(members.items()):
+        groups[g] = CropGroup.objects.create(job=job, number=g + 1, class_name=cs[0].class_name, size=len(cs),
+                                             cover=cs[0])  # highest-confidence member (crops sorted by conf)
+    for c, g, vec in zip(keep, labels, raw):
+        c.group = groups[g]
+        c.embedding = np.asarray(vec, dtype=np.float32).tolist()
+    Crop.objects.bulk_update(keep, ["group", "embedding"], batch_size=1000)
+    return len(groups)

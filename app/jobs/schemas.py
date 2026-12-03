@@ -3,13 +3,19 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 IMGSZ_MIN, IMGSZ_MAX, IMGSZ_STEP = 320, 1280, 32
 
 
 def round2(v: float) -> float:
     return round(float(v), 2)
+
+
+def snap_imgsz(v: int) -> int:
+    """YOLO needs multiples of 32: snap to the nearest one inside the allowed range."""
+    snapped = int(round(v / IMGSZ_STEP) * IMGSZ_STEP)
+    return min(max(snapped, IMGSZ_MIN), IMGSZ_MAX)
 
 
 class DetectParams(BaseModel):
@@ -31,8 +37,7 @@ class DetectParams(BaseModel):
     @field_validator("imgsz", mode="after")
     @classmethod
     def _imgsz(cls, v):
-        snapped = int(round(v / IMGSZ_STEP) * IMGSZ_STEP)
-        return min(max(snapped, IMGSZ_MIN), IMGSZ_MAX)
+        return snap_imgsz(v)
 
 
 def detect_defaults() -> DetectParams:
@@ -73,3 +78,63 @@ def timeline_defaults() -> TimelineParams:
         return TimelineParams(**stored)
     except ValidationError:
         return TimelineParams()
+
+
+class KeyframeParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model_id: UUID | None = Field(None, description="Detection model; empty = yolo26n.pt (COCO).")
+    conf: float = Field(0.5, ge=0, le=1)
+    imgsz: int = Field(640, ge=IMGSZ_MIN, le=IMGSZ_MAX)
+    zone_left: float = Field(0.0, ge=0, le=1, description="Watch zone, as fractions of the frame (0-1).")
+    zone_top: float = Field(0.0, ge=0, le=1)
+    zone_right: float = Field(1.0, ge=0, le=1)
+    zone_bottom: float = Field(1.0, ge=0, le=1)
+    use_motion: bool = Field(True, description="Only run YOLO when something moves inside the watch zone.")
+    motion_method: Literal["mog2", "framediff"] = "mog2"
+    min_motion_area: int = Field(500, ge=0, le=5_000_000, description="Smallest moving blob that counts (px²).")
+    check_every_n: int = Field(2, ge=1, le=120, description="Check every Nth frame.")
+    cooldown_s: float = Field(3.0, ge=0, le=3600, description="Min seconds between keyframes for the same class.")
+    classes: list[int] = Field(default_factory=list, description="Only these class ids; empty = all.")
+    max_keyframes: int = Field(500, ge=1, le=5000)
+    dedupe_hamming: int = Field(6, ge=0, le=32, description="Skip near-identical frames (0 = off).")
+    save_annotated: bool = True
+    save_crops: bool = False
+    crop_padding: float = Field(0.1, ge=0, le=1)
+    group_similar: bool = Field(False, description="Group crops that look alike (saves crops automatically).")
+    similarity_threshold: float = Field(0.55, ge=0, le=1)
+
+    @field_validator("conf", "crop_padding", "similarity_threshold", "cooldown_s", mode="after")
+    @classmethod
+    def _r2(cls, v):
+        return round2(v)
+
+    @field_validator("zone_left", "zone_top", "zone_right", "zone_bottom", mode="after")
+    @classmethod
+    def _r3(cls, v):
+        return round(float(v), 3)
+
+    @field_validator("imgsz", mode="after")
+    @classmethod
+    def _imgsz(cls, v):
+        return snap_imgsz(v)
+
+    @model_validator(mode="after")
+    def _zone(self):
+        if self.zone_right - self.zone_left < 0.01 or self.zone_bottom - self.zone_top < 0.01:
+            raise ValueError("Watch zone: right must be greater than left, and bottom greater than top.")
+        return self
+
+    @property
+    def zone(self) -> tuple[float, float, float, float]:
+        return (self.zone_left, self.zone_top, self.zone_right, self.zone_bottom)
+
+
+def keyframe_defaults() -> KeyframeParams:
+    from sitesettings.models import SiteSettings
+
+    stored = (SiteSettings.load().job_defaults or {}).get("keyframes", {})
+    try:
+        return KeyframeParams(**stored)
+    except ValidationError:
+        return KeyframeParams()

@@ -23,6 +23,15 @@
   </form>
 </div>
 
+<h2>Keyframe defaults (video)</h2>
+<div class="panel">
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="section" value="keyframes">
+    {% include "jobs/_keyframe_fields.html" %}
+    <p style="margin-top:1rem"><button class="primary" type="submit">Save keyframe defaults</button></p>
+  </form>
+</div>
+
 <h2>Limits and access</h2>
 <div class="panel" style="max-width:760px">
   <form method="post" class="form-grid">{% csrf_token %}

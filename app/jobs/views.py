@@ -16,10 +16,10 @@ from assets.access import get_asset
 from core.files import serve_file
 
 from .access import get_job
-from .forms import detect_params_from_post, timeline_params_from_post
-from .models import Job
+from .forms import detect_params_from_post, keyframe_params_from_post, timeline_params_from_post
+from .models import Crop, Job
 from .schemas import TimelineParams, errors_text
-from .services import JobRejected, cancel_job, create_detect_job
+from .services import JobRejected, cancel_job, create_detect_job, create_keyframe_job
 from .timeline import compute_and_store_timeline, timeline_payload
 
 OUTPUT_KEYS = {"annotated"}
@@ -42,8 +42,27 @@ def detect_create(request, asset_pk):
 
 
 @login_required
+@require_POST
+def keyframes_create(request, asset_pk):
+    asset = get_asset(request.user, asset_pk, write=True)
+    back = reverse("assets:detail", args=[asset.pk]) + "?tab=keyframes"
+    try:
+        params = keyframe_params_from_post(request.POST)
+        job = create_keyframe_job(request.user, asset, params)
+    except ValidationError as exc:
+        messages.error(request, f"Invalid keyframe settings: {errors_text(exc)}")
+        return redirect(back)
+    except JobRejected as exc:
+        messages.error(request, str(exc))
+        return redirect(back)
+    return redirect("jobs:detail", pk=job.pk)
+
+
+@login_required
 def job_detail(request, pk):
     job = get_job(request.user, pk)
+    if job.type == Job.KEYFRAMES:
+        return keyframes_detail(request, job)
     dets = job.detections.all()
     cls = request.GET.get("class")
     if cls:
@@ -197,3 +216,107 @@ def timeline_export(request, pk, fmt):
         resp["Content-Disposition"] = f'attachment; filename="{stem}.json"'
         return resp
     raise Http404
+
+
+def keyframes_detail(request, job):
+    kfs = job.keyframes.all()
+    cls = request.GET.get("class")
+    if cls:
+        kfs = kfs.filter(classes__contains=[cls])
+    page = Paginator(kfs, 48).get_page(request.GET.get("page"))
+    groups, singles = [], []
+    if job.result.get("n_groups"):
+        for g in job.crop_groups.select_related("cover").prefetch_related("crops__keyframe"):
+            crops = sorted(g.crops.all(), key=lambda c: c.keyframe.t_s)
+            if g.size > 1:
+                groups.append({"g": g, "crops": crops[:24]})
+            else:
+                singles.extend(crops)  # objects with no look-alike: shown together, not as 1-item groups
+        singles.sort(key=lambda c: (c.class_name, c.keyframe.t_s))
+    loose_crops = []
+    if not job.result.get("n_groups"):
+        loose_crops = list(job.crops.exclude(image="").select_related("keyframe")
+                           .order_by("class_name", "-conf")[:300])
+    return render(request, "jobs/detail_keyframes.html", {
+        "job": job, "page": page, "cls": cls, "can_edit": job.project.can_edit(request.user),
+        "params_json": json.dumps(job.params, indent=2), "groups": groups, "singles": singles,
+        "loose_crops": loose_crops,
+        "show_annotated": request.GET.get("view", "annotated") != "clean",
+    })
+
+
+_FILE_RE = re.compile(r"^(keyframes/kf\d{4}(_annotated)?|crops/kf\d{4}_\d{2})\.jpg$")
+
+
+@login_required
+def job_file(request, pk, path):
+    job = get_job(request.user, pk)
+    if not _FILE_RE.match(path):
+        raise Http404
+    full = job.output_dir / path
+    if not full.is_file():
+        raise Http404
+    download = Path(path).name if request.GET.get("download") else None
+    resp = serve_file(request, full, content_type="image/jpeg", download_name=download)
+    resp["Cache-Control"] = "private, max-age=3600"
+    return resp
+
+
+@login_required
+def crop_similar(request, crop_id):
+    """Visually similar crops across the whole project (pgvector cosine distance)."""
+    from django.shortcuts import get_object_or_404
+    from pgvector.django import CosineDistance
+
+    from projects.access import projects_for
+
+    crop = get_object_or_404(Crop.objects.select_related("job", "keyframe", "job__asset")
+                             .filter(job__project__in=projects_for(request.user)), pk=crop_id)
+    if crop.embedding is None:
+        messages.error(request, "This crop has no appearance data. Run keyframes with 'group similar objects' on.")
+        return redirect("jobs:detail", pk=crop.job_id)
+    similar = (Crop.objects.filter(job__project=crop.job.project).exclude(pk=crop.pk).exclude(embedding=None)
+               .select_related("keyframe", "job__asset")
+               .annotate(distance=CosineDistance("embedding", crop.embedding)).order_by("distance")[:36])
+    same_class = request.GET.get("all") != "1"
+    if same_class:
+        similar = [c for c in similar if c.class_name == crop.class_name]
+    return render(request, "jobs/similar.html", {"crop": crop, "similar": similar, "same_class": same_class})
+
+
+@login_required
+def keyframes_zip(request, pk):
+    """Keyframes, crops (in group folders) and a manifest, as one ZIP."""
+    import tempfile
+    import zipfile
+
+    job = get_job(request.user, pk)
+    if job.type != Job.KEYFRAMES or job.status != Job.DONE:
+        raise Http404
+    stem = f"{Path(job.asset.original_name).stem}_keyframes"
+    tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as z:  # JPEGs don't compress further
+        manifest = {"job_id": str(job.pk), "asset": job.asset.original_name, "asset_sha256": job.asset.sha256,
+                    "model": job.model_snapshot, "params": job.params, "device": job.device,
+                    "summary": job.result, "keyframes": []}
+        for kf in job.keyframes.prefetch_related("crops__group"):
+            for rel in filter(None, [kf.image, kf.annotated]):
+                f = job.output_dir / rel
+                if f.is_file():
+                    z.write(f, rel)
+            entry = {"number": kf.number, "t_s": kf.t_s, "frame_idx": kf.frame_idx, "image": kf.image,
+                     "annotated": kf.annotated or None, "notes": kf.notes, "objects": []}
+            for c in kf.crops.all():
+                arc = None
+                if c.image and (job.output_dir / c.image).is_file():
+                    folder = f"crops/group_{c.group.number:03d}_{c.class_name}" if c.group else f"crops/{c.class_name}"
+                    arc = f"{folder}/{Path(c.image).name}".replace(" ", "_")
+                    z.write(job.output_dir / c.image, arc)
+                entry["objects"].append({"class": c.class_name, "conf": c.conf, "bbox": c.bbox, "crop": arc,
+                                         "group": c.group.number if c.group else None})
+            manifest["keyframes"].append(entry)
+        z.writestr("manifest.json", json.dumps(manifest, indent=1, default=str))
+    tmp.close()
+    resp = serve_file(request, Path(tmp.name), content_type="application/zip", download_name=f"{stem}.zip")
+    Path(tmp.name).unlink(missing_ok=True)  # the open file handle keeps the data readable (POSIX)
+    return resp

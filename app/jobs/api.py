@@ -8,8 +8,8 @@ from assets.access import get_asset
 from mlmodels.models import MLModel
 
 from .access import get_job
-from .schemas import DetectParams, TimelineParams
-from .services import JobRejected, cancel_job, create_detect_job
+from .schemas import DetectParams, KeyframeParams, TimelineParams
+from .services import JobRejected, cancel_job, create_detect_job, create_keyframe_job
 
 router = Router()
 
@@ -75,12 +75,12 @@ def start_detect(request, payload: DetectIn):
         raise HttpError(400, str(exc))
 
 
-@router.get("/jobs/{job_id}", response=JobOut)
+@router.get("/jobs/{uuid:job_id}", response=JobOut)
 def job_status(request, job_id: UUID):
     return get_job(request.user, job_id)
 
 
-@router.get("/jobs/{job_id}/detections", response=list[DetectionOut])
+@router.get("/jobs/{uuid:job_id}/detections", response=list[DetectionOut])
 def job_detections(request, job_id: UUID, limit: int = 1000, offset: int = 0, class_name: str | None = None):
     qs = get_job(request.user, job_id).detections.all()
     if class_name:
@@ -89,7 +89,7 @@ def job_detections(request, job_id: UUID, limit: int = 1000, offset: int = 0, cl
     return qs[offset: offset + limit]
 
 
-@router.post("/jobs/{job_id}/cancel", response=JobOut)
+@router.post("/jobs/{uuid:job_id}/cancel", response=JobOut)
 def job_cancel(request, job_id: UUID):
     job = get_job(request.user, job_id, write=True)
     cancel_job(job)
@@ -97,7 +97,7 @@ def job_cancel(request, job_id: UUID):
     return job
 
 
-@router.get("/jobs/{job_id}/timeline")
+@router.get("/jobs/{uuid:job_id}/timeline")
 def job_timeline(request, job_id: UUID):
     """Objects on the video timeline (after stitching/merging) plus per-second counts per class."""
     from django.urls import reverse
@@ -112,7 +112,7 @@ def job_timeline(request, job_id: UUID):
     return data
 
 
-@router.post("/jobs/{job_id}/timeline")
+@router.post("/jobs/{uuid:job_id}/timeline")
 def rebuild_timeline(request, job_id: UUID, params: TimelineParams):
     """Rebuild the timeline with different merge/stitch settings (no re-detection needed)."""
     from .models import Job
@@ -123,3 +123,36 @@ def rebuild_timeline(request, job_id: UUID, params: TimelineParams):
         raise HttpError(400, "Only finished video jobs have a timeline.")
     tl = compute_and_store_timeline(job, params)
     return {"n_objects": tl["n_objects"], "classes": tl["classes"], "params": tl["params"]}
+
+
+class KeyframesIn(Schema):
+    asset_id: UUID
+    params: KeyframeParams = KeyframeParams()
+
+
+@router.post("/jobs/keyframes", response={201: JobOut})
+def start_keyframes(request, payload: KeyframesIn):
+    asset = get_asset(request.user, payload.asset_id, write=True)
+    try:
+        return 201, create_keyframe_job(request.user, asset, payload.params)
+    except JobRejected as exc:
+        raise HttpError(400, str(exc))
+
+
+@router.get("/jobs/{uuid:job_id}/keyframes")
+def job_keyframes(request, job_id: UUID, limit: int = 500, offset: int = 0):
+    """Keyframes with their detected objects; image paths are served from /jobs/{id}/file/<path>."""
+    from django.urls import reverse
+
+    job = get_job(request.user, job_id)
+    limit = max(1, min(limit, 5000))
+    out = []
+    for kf in job.keyframes.prefetch_related("crops__group")[offset: offset + limit]:
+        url = lambda rel: reverse("jobs:file", args=[job.pk, rel]) if rel else None  # noqa: E731
+        out.append({
+            "number": kf.number, "t_s": kf.t_s, "frame_idx": kf.frame_idx, "image": url(kf.image),
+            "annotated": url(kf.annotated), "classes": kf.classes,
+            "objects": [{"id": c.pk, "class": c.class_name, "conf": c.conf, "bbox": c.bbox, "crop": url(c.image),
+                         "group": c.group.number if c.group else None} for c in kf.crops.all()],
+        })
+    return out

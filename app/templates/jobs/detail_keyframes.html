@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% load static humanize %}
+{% block title %}Keyframes · {{ job.asset.original_name }}{% endblock %}
+{% block content %}
+<p class="small"><a href="{% url 'projects:detail' job.project_id %}">{{ job.project.name }}</a> /
+  <a href="{% url 'assets:detail' job.asset_id %}">{{ job.asset.original_name }}</a></p>
+<div class="row">
+  <h1>Keyframes</h1>
+  <span class="badge st-{{ job.status }}">{{ job.get_status_display }}</span>
+  {% if job.device %}<span class="badge {% if job.device != 'cpu' %}gpu{% endif %}">{{ job.device }}</span>{% endif %}
+  <span class="spacer"></span>
+  {% if can_edit and job.is_active %}
+    <form method="post" action="{% url 'jobs:cancel' job.pk %}">{% csrf_token %}<button class="danger">Cancel</button></form>
+  {% endif %}
+  {% if job.status == 'done' and job.result.n_keyframes %}
+    <a class="btn primary" href="{% url 'jobs:keyframes-zip' job.pk %}">Download all (ZIP)</a>
+  {% endif %}
+</div>
+
+{% if job.is_active %}
+<div class="panel" id="job-live" data-url="/api/jobs/{{ job.pk }}">
+  <div class="row"><span data-msg>{{ job.message|default:job.get_status_display }}</span><span class="spacer"></span><span data-pct>{% widthratio job.progress 1 100 %}%</span></div>
+  <div class="progress" style="margin-top:.5rem"><div style="width:{% widthratio job.progress 1 100 %}%"></div></div>
+  {% if job.status == 'queued' %}<p class="small muted">Waiting for a free worker. Jobs run one at a time per worker.</p>{% endif %}
+</div>
+{% elif job.status == 'failed' %}
+<div class="panel"><p class="badge err">Failed</p><pre>{{ job.error }}</pre></div>
+{% endif %}
+
+{% if job.status == 'done' %}
+<div class="row" style="align-items:flex-start">
+  <div class="panel" style="flex:2;min-width:320px">
+    <dl class="kv">
+      <dt>Keyframes</dt><dd><strong>{{ job.result.n_keyframes|intcomma }}</strong>{% if job.result.stopped_at_max %} <span class="badge warn">stopped at the limit of {{ job.params.max_keyframes }}</span>{% endif %}</dd>
+      <dt>Frames checked</dt><dd>{{ job.result.frames_checked|intcomma }} of {{ job.result.frames_total|intcomma }}</dd>
+      {% if job.params.use_motion %}<dt>With motion</dt><dd>{{ job.result.frames_with_motion|intcomma }} (only these were sent to YOLO)</dd>{% endif %}
+      <dt>With objects</dt><dd>{{ job.result.frames_detected|intcomma }}</dd>
+      {% if job.result.n_crops %}<dt>Objects cut out</dt><dd>{{ job.result.n_crops|intcomma }}{% if job.result.n_groups %} in {{ job.result.n_groups }} look-alike groups{% endif %}</dd>{% endif %}
+      <dt>Took</dt><dd>{{ job.duration_s|floatformat:1 }} s on {{ job.device }}</dd>
+    </dl>
+  </div>
+  <div class="panel" style="flex:1;min-width:260px">
+    <dl class="kv small">
+      <dt>Model</dt><dd>{{ job.model_snapshot.name }}</dd>
+      <dt>Watch zone</dt><dd>{% if job.params.zone_left == 0 and job.params.zone_top == 0 and job.params.zone_right == 1 and job.params.zone_bottom == 1 %}whole frame{% else %}L {{ job.params.zone_left }} · T {{ job.params.zone_top }} · R {{ job.params.zone_right }} · B {{ job.params.zone_bottom }}{% endif %}</dd>
+      <dt>Confidence</dt><dd>{{ job.params.conf }} · {{ job.params.imgsz }} px</dd>
+      <dt>Every / cooldown</dt><dd>{{ job.params.check_every_n }} frames · {{ job.params.cooldown_s }} s</dd>
+    </dl>
+    <details style="margin-top:.5rem"><summary>Exact settings (JSON)</summary><pre>{{ params_json }}</pre></details>
+  </div>
+</div>
+
+{% if job.result.n_keyframes %}
+<div class="panel">
+  <div class="row">
+    <h2 style="margin:0">Keyframes</h2>
+    <div class="tabs" style="margin:0">
+      <a href="?{% if cls %}class={{ cls|urlencode }}&{% endif %}view=annotated" class="{% if show_annotated %}active{% endif %}">With boxes</a>
+      <a href="?{% if cls %}class={{ cls|urlencode }}&{% endif %}view=clean" class="{% if not show_annotated %}active{% endif %}">Clean</a>
+    </div>
+    <span class="spacer"></span>
+    <span class="small muted">Show:</span>
+    <a class="badge {% if not cls %}ok{% endif %}" href="?">all</a>
+    {% for name, n in job.result.keyframes_per_class.items %}
+      <a class="badge {% if cls == name %}ok{% endif %}" href="?class={{ name|urlencode }}{% if not show_annotated %}&view=clean{% endif %}">{{ name }} · {{ n }}</a>
+    {% endfor %}
+  </div>
+  <div class="grid kf-grid" style="margin-top:1rem">
+    {% for kf in page.object_list %}
+    {% if show_annotated and kf.annotated %}{% url 'jobs:file' job.pk kf.annotated as src %}{% else %}{% url 'jobs:file' job.pk kf.image as src %}{% endif %}
+    <div class="card">
+      <a class="thumb" href="{{ src }}" target="_blank" rel="noopener"><img src="{{ src }}" loading="lazy" alt="Keyframe {{ kf.number }} at {{ kf.t_s|floatformat:1 }} s"></a>
+      <div class="body">
+        <div class="row" style="gap:.4rem"><strong>#{{ kf.number }}</strong><span class="mono">{{ kf.t_s|floatformat:1 }} s</span><span class="spacer"></span>
+          <a class="small" href="{% url 'jobs:file' job.pk kf.image %}?download=1" title="Download the clean frame">⬇</a></div>
+        <div class="small muted">{{ kf.classes|join:", " }}</div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="row small" style="margin-top:.75rem">
+    {% if page.has_previous %}<a href="?{% if cls %}class={{ cls|urlencode }}&{% endif %}{% if not show_annotated %}view=clean&{% endif %}page={{ page.previous_page_number }}">← Previous</a>{% endif %}
+    <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+    {% if page.has_next %}<a href="?{% if cls %}class={{ cls|urlencode }}&{% endif %}{% if not show_annotated %}view=clean&{% endif %}page={{ page.next_page_number }}">Next →</a>{% endif %}
+  </div>
+</div>
+{% else %}
+<div class="panel muted">No keyframes were saved. Try a lower confidence, a lower "smallest movement", a larger watch zone, or turning motion gating off.</div>
+{% endif %}
+
+{% if groups or singles %}
+<div class="panel">
+  <h2 style="margin-top:0">Look-alike groups</h2>
+  <p class="small muted">Cut-outs of the same class that look alike (similarity ≥ {{ job.params.similarity_threshold }}). Groups are a lead, not proof: check them by eye. The same person can still end up in two groups (different pose or distance); lower the threshold to merge more. Click a cut-out to find similar objects across the whole project.</p>
+  {% if not groups %}<p class="muted">No two cut-outs were similar enough to group. Try a lower threshold.</p>{% endif %}
+  {% for item in groups %}
+  <div class="group-row">
+    <div class="group-head"><strong>Group {{ item.g.number }}</strong> <span class="muted">· {{ item.g.class_name }} · {{ item.g.size }} cut-out{{ item.g.size|pluralize }}</span></div>
+    <div class="crop-strip">
+      {% for c in item.crops %}
+      <a href="{% url 'jobs:crop-similar' c.pk %}" title="{{ c.class_name }} {{ c.conf|floatformat:2 }} at {{ c.keyframe.t_s|floatformat:1 }} s (keyframe #{{ c.keyframe.number }}). Click to find similar."><img src="{% url 'jobs:file' job.pk c.image %}" loading="lazy" alt="{{ c.class_name }}"></a>
+      {% endfor %}
+      {% if item.g.size > 24 %}<span class="small muted">+{{ item.g.size|add:"-24" }} more in the ZIP</span>{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+  {% if singles %}
+  <div class="group-row">
+    <div class="group-head"><strong>Seen once</strong> <span class="muted">· {{ singles|length }} cut-out{{ singles|pluralize }} with no look-alike</span></div>
+    <div class="crop-strip">
+      {% for c in singles %}
+      <a href="{% url 'jobs:crop-similar' c.pk %}" title="{{ c.class_name }} {{ c.conf|floatformat:2 }} at {{ c.keyframe.t_s|floatformat:1 }} s. Click to find similar."><img src="{% url 'jobs:file' job.pk c.image %}" loading="lazy" alt="{{ c.class_name }}"></a>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% elif loose_crops %}
+<div class="panel">
+  <h2 style="margin-top:0">Cut-outs</h2>
+  {% regroup loose_crops by class_name as by_class %}
+  {% for g in by_class %}
+  <div class="group-row">
+    <div class="group-head"><strong>{{ g.grouper }}</strong> <span class="muted">· {{ g.list|length }}</span></div>
+    <div class="crop-strip">
+      {% for c in g.list %}<a href="{% url 'jobs:file' job.pk c.image %}" target="_blank" rel="noopener" title="{{ c.conf|floatformat:2 }} at {{ c.keyframe.t_s|floatformat:1 }} s"><img src="{% url 'jobs:file' job.pk c.image %}" loading="lazy" alt="{{ c.class_name }}"></a>{% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+{% endif %}
+
+{% if can_edit and not job.is_active %}
+<form method="post" action="{% url 'jobs:delete' job.pk %}" onsubmit="return confirm('Delete this run, its keyframes and cut-outs?');">{% csrf_token %}
+  <button class="danger small">Delete this run</button>
+</form>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/job.js' %}"></script>{% endblock %}

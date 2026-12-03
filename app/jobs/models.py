@@ -3,6 +3,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.db import models
+from pgvector.django import VectorField
 
 from assets.models import MediaAsset
 from mlmodels.models import MLModel
@@ -11,7 +12,8 @@ from projects.models import Project
 
 class Job(models.Model):
     DETECT = "detect"
-    TYPES = [(DETECT, "Object detection")]
+    KEYFRAMES = "keyframes"
+    TYPES = [(DETECT, "Object detection"), (KEYFRAMES, "Keyframe extraction")]
 
     QUEUED, RUNNING, CANCELLING = "queued", "running", "cancelling"
     DONE, FAILED, CANCELLED = "done", "failed", "cancelled"
@@ -109,3 +111,62 @@ class TrackedObject(models.Model):
     def thumb_key(self) -> str:
         tid = (self.best or {}).get("track_id")
         return f"t{tid}" if tid is not None else f"c{self.class_id}"
+
+
+class Keyframe(models.Model):
+    job = models.ForeignKey(Job, on_delete=models.CASCADE, related_name="keyframes")
+    number = models.PositiveIntegerField()
+    frame_idx = models.PositiveIntegerField()
+    t_s = models.FloatField()
+    image = models.CharField(max_length=200, help_text="Path relative to the job's output folder.")
+    annotated = models.CharField(max_length=200, blank=True)
+    motion_area = models.PositiveIntegerField(default=0)
+    classes = models.JSONField(default=list, help_text="Class names visible in this keyframe.")
+    n_detections = models.PositiveIntegerField(default=0)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["number"]
+        constraints = [models.UniqueConstraint(fields=["job", "number"], name="uniq_job_keyframe")]
+
+    def __str__(self):
+        return f"Keyframe {self.number} @ {self.t_s:.1f}s"
+
+
+class CropGroup(models.Model):
+    """Crops of the same class that look alike (e.g. the same red van seen several times)."""
+
+    job = models.ForeignKey(Job, on_delete=models.CASCADE, related_name="crop_groups")
+    number = models.PositiveIntegerField(help_text="1 = largest group.")
+    class_name = models.CharField(max_length=100)
+    size = models.PositiveIntegerField(default=0)
+    cover = models.ForeignKey("Crop", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    label = models.CharField(max_length=200, blank=True)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["number"]
+
+    def __str__(self):
+        return self.label or f"Group {self.number} ({self.class_name})"
+
+
+class Crop(models.Model):
+    """One detected object in a keyframe. `image` is empty when crops were not saved."""
+
+    job = models.ForeignKey(Job, on_delete=models.CASCADE, related_name="crops")
+    keyframe = models.ForeignKey(Keyframe, on_delete=models.CASCADE, related_name="crops")
+    class_id = models.PositiveIntegerField()
+    class_name = models.CharField(max_length=100, db_index=True)
+    conf = models.FloatField()
+    bbox = models.JSONField(default=list)
+    image = models.CharField(max_length=200, blank=True)
+    embedding = VectorField(null=True, blank=True, help_text="L2-normalised appearance embedding.")
+    group = models.ForeignKey(CropGroup, on_delete=models.SET_NULL, null=True, blank=True, related_name="crops")
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["keyframe__number", "id"]
+
+    def __str__(self):
+        return f"{self.class_name} {self.conf:.2f} in {self.keyframe}"
