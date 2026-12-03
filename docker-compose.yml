@@ -1,0 +1,65 @@
+# Default (CPU) deployment. For NVIDIA GPUs, setup.sh / setup.ps1 adds docker-compose.gpu.yml
+# through COMPOSE_FILE in .env, so `docker compose up -d` always picks the right build.
+name: yosint
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-yosint}
+      POSTGRES_USER: ${POSTGRES_USER:-yosint}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run setup.sh / setup.ps1 first (POSTGRES_PASSWORD missing from .env)}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.web
+    image: yosint-web:latest
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${YOSINT_PORT:-8000}:8000"
+    volumes:
+      - data:/data
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.worker
+      args:
+        DEVICE: cpu
+    image: yosint-worker:cpu
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      YOSINT_DEVICE: ${YOSINT_DEVICE:-auto}
+    shm_size: "2gb"
+    volumes:
+      - data:/data
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  data:

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Global settings{% endblock %}
+{% block content %}
+<h1>Global settings</h1>
+<p class="muted">Limits and defaults for every user on this server. Per-workflow job defaults are added here as each workflow ships.</p>
+<div class="panel" style="max-width:760px">
+  <form method="post" class="form-grid">{% csrf_token %}
+    {{ form.as_p }}
+    <button class="primary" type="submit">Save</button>
+  </form>
+  <form method="post" style="margin-top:1rem" onsubmit="return confirm('Reset all global settings to factory defaults?');">{% csrf_token %}
+    <button class="danger small" name="reset" value="1">Reset to factory defaults</button>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}System status{% endblock %}
+{% block content %}
+<div class="row">
+  <h1>System status</h1><span class="spacer"></span>
+  {% if user.is_staff %}<form method="post" action="{% url 'status-benchmark' %}">{% csrf_token %}<button>Re-run benchmark</button></form>{% endif %}
+</div>
+<div class="panel">
+  <dl class="kv">
+    <dt>YOSINT</dt><dd>v{{ status.version }} (Django {{ status.django }})</dd>
+    <dt>Workers online</dt><dd>{% if status.workers_online %}<span class="badge ok">{{ status.workers_online }}</span>{% else %}<span class="badge err">0, jobs will wait</span>{% endif %}</dd>
+    <dt>Jobs queued</dt><dd>{{ status.queued_jobs|default_if_none:"?" }}</dd>
+  </dl>
+</div>
+{% for w in status.workers %}
+<div class="panel">
+  <div class="row">
+    <h2 style="margin:0">{{ w.hostname }}</h2>
+    {% if w.online %}<span class="badge ok">online</span>{% else %}<span class="badge err">offline</span>{% endif %}
+    {% if w.device == 'cpu' %}<span class="badge">CPU</span>{% else %}<span class="badge gpu">GPU · {{ w.device }}</span>{% endif %}
+  </div>
+  <dl class="kv" style="margin-top:.75rem">
+    <dt>Build</dt><dd>{{ w.build }} image{% if w.build == 'gpu' and w.device == 'cpu' %} <span class="badge warn">GPU build but no GPU visible: running on CPU</span>{% endif %}</dd>
+    <dt>Requested device</dt><dd>{{ w.requested }}</dd>
+    {% for g in w.gpus %}<dt>GPU {{ g.index }}</dt><dd>{{ g.name }} ({{ g.memory_gb }} GB)</dd>{% endfor %}
+    <dt>CPU cores</dt><dd>{{ w.cpu_count }}</dd>
+    <dt>Benchmark</dt><dd>{% if w.benchmark_fps_640 %}{{ w.benchmark_fps_640 }} inferences/s (yolo26n @ 640){% elif w.benchmark_error %}<span class="badge err">{{ w.benchmark_error }}</span>{% else %}pending{% endif %}</dd>
+    <dt>Versions</dt><dd class="small">torch {{ w.torch }}{% if w.cuda_version %} (CUDA {{ w.cuda_version }}){% endif %} · ultralytics {{ w.ultralytics }} · OpenCV {{ w.opencv }} · Python {{ w.python }}</dd>
+    <dt>Reported</dt><dd class="small muted">{{ w.age_s }} s ago</dd>
+  </dl>
+</div>
+{% empty %}
+<div class="panel muted">No worker has reported yet. If you just started YOSINT, wait a few seconds and refresh. Otherwise check <code>docker compose logs worker</code>.</div>
+{% endfor %}
+{% endblock %}

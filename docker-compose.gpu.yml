@@ -1,0 +1,16 @@
+# NVIDIA GPU override. Requires the NVIDIA driver and NVIDIA Container Toolkit on the host.
+# Enabled by setup.sh / setup.ps1, or manually:
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+services:
+  worker:
+    build:
+      args:
+        DEVICE: gpu
+    image: yosint-worker:gpu
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

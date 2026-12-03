@@ -1,0 +1,5 @@
+-r web.txt
+# torch/torchvision are installed first in Dockerfile.worker from the CPU or CUDA index.
+ultralytics>=8.4
+lap>=0.5
+numpy

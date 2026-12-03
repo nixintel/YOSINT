@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}Projects{% endblock %}
+{% block content %}
+<div class="row"><h1>Projects</h1><span class="spacer"></span><a class="btn primary" href="{% url 'projects:create' %}">New project</a></div>
+{% if projects %}
+<div class="panel">
+<table>
+  <thead><tr><th>Name</th><th>Owner</th><th>Files</th><th>Updated</th></tr></thead>
+  <tbody>
+  {% for p in projects %}
+    <tr>
+      <td><a href="{% url 'projects:detail' p.pk %}">{{ p.name }}</a>{% if p.description %}<div class="small muted">{{ p.description|truncatechars:120 }}</div>{% endif %}</td>
+      <td>{{ p.owner.username }}{% if p.owner_id != user.id %} <span class="badge">shared</span>{% endif %}</td>
+      <td>{{ p.assets.count }}</td>
+      <td class="small muted">{{ p.updated_at|naturaltime }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="panel muted">No projects yet. Create one to start uploading images and videos.</div>
+{% endif %}
+{% endblock %}

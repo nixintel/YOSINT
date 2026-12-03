@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block title %}{{ asset.original_name }}{% endblock %}
+{% block content %}
+<p class="small"><a href="{% url 'projects:detail' asset.project_id %}">← {{ asset.project.name }}</a></p>
+<div class="row">
+  <h1>{{ asset.original_name }}</h1><span class="badge">{{ asset.kind }}</span>
+  <span class="spacer"></span>
+  <a class="btn" href="{% url 'assets:file' asset.pk %}?download=1">Download original</a>
+</div>
+<div class="media-view panel">
+  {% if asset.kind == 'video' %}
+    <video src="{% url 'assets:file' asset.pk %}" controls preload="metadata"></video>
+  {% elif asset.ext == 'tif' or asset.ext == 'tiff' %}
+    <p class="muted">TIFF preview is not supported by browsers. Analysis works normally.</p>
+  {% else %}
+    <img src="{% url 'assets:file' asset.pk %}" alt="">
+  {% endif %}
+</div>
+<div class="row" style="align-items:flex-start">
+  <div class="panel" style="flex:1;min-width:300px">
+    <h2 style="margin-top:0">Details</h2>
+    <dl class="kv">
+      <dt>Type</dt><dd>{{ asset.mime }} (.{{ asset.ext }})</dd>
+      <dt>Size</dt><dd>{{ asset.size_bytes|filesizeformat }}</dd>
+      <dt>Dimensions</dt><dd>{{ asset.width }} × {{ asset.height }}</dd>
+      {% if asset.kind == 'video' %}
+      <dt>Duration</dt><dd>{{ asset.duration_s|floatformat:2 }} s</dd>
+      <dt>FPS</dt><dd>{{ asset.fps }}</dd>
+      <dt>Frames</dt><dd>{{ asset.frame_count|default:"?" }}</dd>
+      {% endif %}
+      {% if asset.metadata.exif.gps_decimal %}
+      <dt>GPS (EXIF)</dt><dd>{{ asset.metadata.exif.gps_decimal.lat }}, {{ asset.metadata.exif.gps_decimal.lon }}</dd>
+      {% endif %}
+      <dt>SHA-256</dt><dd class="mono">{{ asset.sha256 }}</dd>
+      <dt>Uploaded</dt><dd>{{ asset.uploaded_at }} by {{ asset.uploaded_by.username|default:"?" }}</dd>
+    </dl>
+    <details style="margin-top:1rem"><summary>Raw metadata</summary><pre>{{ asset.metadata|pprint }}</pre></details>
+  </div>
+  <div class="panel" style="flex:1;min-width:300px">
+    <h2 style="margin-top:0">Notes</h2>
+    {% if can_edit %}
+    <form method="post" class="form-grid">{% csrf_token %}{{ form.notes }}<p><button type="submit">Save notes</button></p></form>
+    <form method="post" action="{% url 'assets:delete' asset.pk %}" onsubmit="return confirm('Delete this file?');">{% csrf_token %}<button class="danger small">Delete file</button></form>
+    {% else %}<p>{{ asset.notes|default:"—"|linebreaksbr }}</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

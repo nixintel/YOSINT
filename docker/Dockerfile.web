@@ -1,0 +1,23 @@
+# Web container: Django + Ninja. Deliberately has no torch/ultralytics, so it stays small.
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# ffmpeg provides ffprobe for upload validation and video metadata.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY requirements/web.txt /tmp/requirements/web.txt
+RUN pip install -r /tmp/requirements/web.txt
+
+RUN useradd -u 1000 -m yosint && mkdir -p /data && chown yosint:yosint /data
+WORKDIR /app
+COPY --chown=yosint:yosint app/ /app/
+COPY --chown=yosint:yosint docker/entrypoint-web.sh /entrypoint.sh
+RUN sed -i 's/\r$//' /entrypoint.sh && chmod +x /entrypoint.sh \
+ && DJANGO_SECRET_KEY=build-only python manage.py collectstatic --noinput
+
+USER yosint
+EXPOSE 8000
+CMD ["/entrypoint.sh"]

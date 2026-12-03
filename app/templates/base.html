@@ -1,0 +1,40 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}YOSINT{% endblock %} · YOSINT</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+</head>
+<body>
+{% if user.is_authenticated %}
+<header class="top">
+  <a class="brand" href="{% url 'projects:list' %}">YOSINT</a>
+  {% with p=request.path %}
+  <nav>
+    <a href="{% url 'projects:list' %}" class="{% if p|slice:':10' == '/projects/' %}active{% endif %}">Projects</a>
+    <a href="{% url 'status' %}" class="{% if p == '/status/' %}active{% endif %}">System status</a>
+    {% if user.is_staff %}
+      <a href="{% url 'sitesettings:edit' %}" class="{% if p == '/settings/' %}active{% endif %}">Global settings</a>
+      <a href="{% url 'admin:index' %}">Admin</a>
+    {% endif %}
+    <a href="/api/docs">API</a>
+  </nav>
+  {% endwith %}
+  <div class="user">
+    <span>{{ user.username }}</span>
+    <a href="{% url 'password_change' %}">Password</a>
+    <form class="inline" method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="small">Log out</button></form>
+  </div>
+</header>
+{% endif %}
+<main>
+  {% if messages %}
+  <ul class="messages">{% for m in messages %}<li class="{{ m.tags }}">{{ m }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% block content %}{% endblock %}
+</main>
+<footer>YOSINT v{{ YOSINT_VERSION }} · self-hosted YOLO OSINT toolkit</footer>
+{% block scripts %}{% endblock %}
+</body>
+</html>
