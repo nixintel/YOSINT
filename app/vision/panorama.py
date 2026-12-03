@@ -357,6 +357,13 @@ def stitch(images: list[np.ndarray], masks: list[np.ndarray | None], p: Panorama
             "The frames could not be aligned sensibly (the result would be hugely stretched).",
             "This usually means the camera moved forwards or the scene is full of moving people or vehicles. "
             "Pick a shorter time range where the camera pans, turn on object masking, or try a different projection.")
+    # the opposite failure: the camera model collapsed and every frame shrank to a sliver
+    if dst[2] < 0.6 * wh[0] or dst[3] < 0.6 * wh[1]:
+        raise StitchFailed(
+            f"The frames collapsed into a result smaller than a single frame ({dst[2]}×{dst[3]} against "
+            f"{wh[0]}×{wh[1]} at working size), so the camera movement was not understood.",
+            "If the camera moves along (a drone flying, a vehicle driving) rather than turning on the spot, "
+            "use 'Camera sliding over a flat scene' (scans mode). Otherwise try another projection.")
 
     step(0.55, "Warping frames")
     warper = cv2.PyRotationWarper(warp_type, warped_scale * seam_work_aspect)
@@ -536,6 +543,11 @@ def make_panorama(infos: list[FrameInfo], images: list[np.ndarray], p: PanoramaP
     if p.crop_borders:
         pano, kept = crop_to_content(pano, pmask)
         res.cropped, res.crop_kept = kept < 0.999, round(kept, 3)
+    else:
+        # keep the ragged edge but drop the empty canvas around it
+        x, y, w, h = cv2.boundingRect((pmask > 0).astype(np.uint8))
+        if w and h:
+            pano = pano[y:y + h, x:x + w]
     if scale < 0.999:
         res.warnings.append(f"Reduced to {scale:.0%} of full resolution to stay under {p.max_output_mp:g} megapixels.")
     dropped = sum(1 for i in keep if infos[i].status == "no_match")
