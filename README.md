@@ -45,6 +45,10 @@ Similar objects in videos can be automatically grouped and extracted for later a
 
 ![Look-alike groups of cut-outs from shop CCTV, each group showing the same person in several frames](docs/images/6.png)
 
+Panorama photo stitched together from drone footage.
+
+![Panoramic composite photo of march in a city](docs/images/7.png)
+
 ## Stack
 
 YOSINT is build around a Django framework so it is easy to handle multiple users/groups and authentication etc. By default you will be the admin user. Redis/Celery are used for caching, queues, and workers. Postgres is used for the DB. YOSINT is fully dockerised so can be deployed on any system that supports Docker.
