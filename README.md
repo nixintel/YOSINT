@@ -23,27 +23,27 @@ A few screenshots showing YOSINT's capabilities.
 
 Object detection in a video, with confidence levels.
 
-![Object detection results](docs/images/1.png)
+![Street video frame with numbered boxes around people and cars, each labelled with its confidence score](docs/images/1.png)
 
 Interactive timeline showing when an object appeared in video and how long it was present for.
 
-![Object detection results](docs/images/2.png)
+![Timeline of a 35-second video with bars showing when each person, car and bus was visible, and a chart of how many were visible at once](docs/images/2.png)
 
 Isolating part of a video clip to check for movement over time. Useful when reviewing long footage and you need to check a entry/exit point for signs of movement etc.
 
-![Object detection results](docs/images/3.png)
+![CCTV footage of a shop with a yellow watch zone drawn around the entrance area](docs/images/3.png)
 
 Detection of objects (planes in this case) in aerial and satellite photos.
 
-![Object detection results](docs/images/4.png)
+![Satellite image of an airfield with rotated red boxes around 30 detected planes](docs/images/4.png)
 
 Batch mode allows comparison of up to 5 satellite images simultaneously e.g. for tracking changes and movements over time. The limit of 5 can be overridden in the Admin panel.
 
-![Object detection results](docs/images/5.png)
+![Batch of three satellite images of the same airfield, with plane counts for each](docs/images/5.png)
 
 Similar objects in videos can be automatically grouped and extracted for later analysis. The similarity threshold can be altered by the user for optimal results.
 
-![Object detection results](docs/images/6.png)
+![Look-alike groups of cut-outs from shop CCTV, each group showing the same person in several frames](docs/images/6.png)
 
 ## Stack
 
