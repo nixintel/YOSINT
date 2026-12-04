@@ -8,3 +8,4 @@ staticfiles/
 .venv/
 
 .vscode/
+TODO.md
