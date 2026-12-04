@@ -1,8 +1,63 @@
 # YOSINT
 
-A self-hosted web tool for OSINT image and video analysis with YOLO26.
+**YOSINT**  is self-hosted web tool for OSINT image and video analysis with YOLO26. It is intended to help analysts with a lot of common image and video processing tasks. For example:
+
+- Automatically detecting people and objects in video footage and extracting stills for further analysis.
+- Generate an interactive, annotated timeline of video footage
+- Select single areas of video footage to monitor for objects and movement.
+- Generate clean or annotated keyframes
+- Fast keyframes mode. This is designed to catch movement and scene changes on long, static footage (e.g. from security cameras) to get to points of interest much more quickly.
+- Grouping similar objects and saving clips into organised collections
+- Creation of panoramas from drone or rotating camera footage etc.
+- Detection of objects on the ground from satellite photos (e.g. planes, ships)
+- Batch mode for comparing multiple satellite images at once (e.g. to track changes over time)
+- Tasks and artifacts can be tagged and exported. The database is searchable.
+
+By default YOSINT uses YOLO26n as its base model for normal images/video, and the Yolo26n-OBB DOTA model for aerial/satellite photos. You can add your own models to the project by uploading the relevant `.pt` file.
+
+Every image and video is different, and there are many thresholds and parameters than can be fine tuned to get the best results for any given footage. This can be done directly via the UI without needing to adjust the underlying Python code.
+
+## Screenshots
+
+A few screenshots showing YOSINT's capabilities.
+
+Object detection in a video, with confidence levels.
+
+![Object detection results](docs/images/1.png)
+
+Interactive timeline showing when an object appeared in video and how long it was present for.
+
+![Object detection results](docs/images/2.png)
+
+Isolating part of a video clip to check for movement over time. Useful when reviewing long footage and you need to check a entry/exit point for signs of movement etc.
+
+![Object detection results](docs/images/3.png)
+
+Detection of objects (planes in this case) in aerial and satellite photos.
+
+![Object detection results](docs/images/4.png)
+
+Batch mode allows comparison of up to 5 satellite images simultaneously e.g. for tracking changes and movements over time. The limit of 5 can be overridden in the Admin panel.
+
+![Object detection results](docs/images/5.png)
+
+Similar objects in videos can be automatically grouped and extracted for later analysis. The similarity threshold can be altered by the user for optimal results.
+
+![Object detection results](docs/images/6.png)
+
+## Stack
+
+YOSINT is build around a Django framework so it is easy to handle multiple users/groups and authentication etc. By default you will be the admin user. Redis/Celery are used for caching, queues, and workers. Postgres is used for the DB. YOSINT is fully dockerised so can be deployed on any system that supports Docker.
+
+It also has an API for integration into your other projects. Docs are at `/api/docs`
 
 ## Requirements
+
+I designed this to be as lightweight as possible from the outset. You can run YOSINT in a virtual machine with a lightweight nano model that will only utilise the CPU. It still performs more than adequately but doesn't handle long video quite as well and might miss some objects, especially with lower quality images.
+
+If you have a GPU you can use larger models and will have much better results. You can decide whether to install the CPU-only version or the GPU version during initial installation. 
+
+You will need:
 
 - Docker with Docker Compose v2
 - About 10 GB of free disk space (CPU build) or 20 GB (GPU build)
@@ -10,7 +65,7 @@ A self-hosted web tool for OSINT image and video analysis with YOLO26.
   - Linux: the NVIDIA driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/)
   - Windows: Docker Desktop with the WSL2 backend and a current NVIDIA driver
 
-No GPU is needed. The CPU build works on any machine or VM.
+No GPU is needed. The CPU build works on any machine or VM, with some loss in performance.
 
 ## CPU or GPU
 
@@ -47,9 +102,9 @@ The script asks:
 - The admin username, email and password. Leave the password blank to have one generated; it is printed at the end and saved in `.env`.
 - The port (default 8000).
 
-It then builds and starts everything. The first build downloads PyTorch and can take a while.
+It then builds and starts everything. The first build downloads PyTorch and can take a while. The GPU version of PyTorch is approx 13GB in size so the initial download can take a while.
 
-When it finishes, open <http://localhost:8000> and log in with the admin account. From another machine, use the server's IP address instead of `localhost`.
+When it finishes, open <http://localhost:8000> and log in with the admin account using the random password that was saved to your `.env` file. From another machine, use the server's IP address instead of `localhost`.
 
 ## Start, stop and update
 
@@ -60,6 +115,10 @@ git pull && docker compose up -d --build   # update
 ```
 
 To switch between CPU and GPU later, run the setup script again with `--cpu` or `--gpu` (on Windows, `-Device cpu` or `-Device gpu`). Your data and settings are kept.
+
+## Next Steps
+
+There are some additional features I still want to add to this and some things that need some optimisation, including UI improvements. I'll get around to writing a more detailed blog post on this one day too.
 
 ## Licence note
 
