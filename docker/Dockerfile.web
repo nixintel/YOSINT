@@ -16,7 +16,10 @@ WORKDIR /app
 COPY --chown=yosint:yosint app/ /app/
 COPY --chown=yosint:yosint docker/entrypoint-web.sh /entrypoint.sh
 RUN sed -i 's/\r$//' /entrypoint.sh && chmod +x /entrypoint.sh \
- && DJANGO_SECRET_KEY=build-only python manage.py collectstatic --noinput
+ && DJANGO_SECRET_KEY=build-only python manage.py collectstatic --noinput \
+ && chown -R yosint:yosint /data
+# collectstatic runs as root and loading settings creates /data/tmp, so hand /data back to yosint.
+# Otherwise a new data volume is seeded with a root-owned tmp/ and uploads fail with Permission denied.
 
 USER yosint
 EXPOSE 8000
