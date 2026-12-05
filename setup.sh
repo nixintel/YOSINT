@@ -17,6 +17,24 @@ done
 
 rand() { head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 
+# Ports that Chrome, Edge and Firefox refuse to open (ERR_UNSAFE_PORT), per the Fetch spec.
+UNSAFE_PORTS=" 1 7 9 11 13 15 17 19 20 21 22 23 25 37 42 43 53 69 77 79 87 95 101 102 103 104 109 110 111 113 115 117 119 123 135 137 139 143 161 179 389 427 465 512 513 514 515 526 530 531 532 540 548 554 556 563 587 601 636 989 990 993 995 1719 1720 1723 2049 3659 4045 4190 5060 5061 6000 6566 6665 6666 6667 6668 6669 6679 6697 10080 "
+
+# Returns 0 if the port is usable; prints the reason and returns 1 if not.
+check_port() {
+  local p=$1
+  if ! [[ "$p" =~ ^[0-9]+$ ]] || [ "$p" -lt 1 ] || [ "$p" -gt 65535 ]; then
+    echo "  '$p' is not a valid port (1-65535)."; return 1
+  fi
+  case "$UNSAFE_PORTS" in *" $p "*)
+    echo "  Port $p is blocked by web browsers (ERR_UNSAFE_PORT). Choose another, e.g. 8080."; return 1 ;;
+  esac
+  if (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; then
+    echo "  Port $p is already in use on this machine. Choose another."; return 1
+  fi
+  return 0
+}
+
 command -v docker >/dev/null || { echo "Docker is not installed. See https://docs.docker.com/engine/install/"; exit 1; }
 docker compose version >/dev/null 2>&1 || { echo "Docker Compose v2 plugin is required."; exit 1; }
 
@@ -60,7 +78,10 @@ else
   read -r -s -p "Admin password (blank = generate): " admin_pw; echo
   generated=0
   if [ -z "$admin_pw" ]; then admin_pw=$(rand | cut -c1-16); generated=1; fi
-  read -r -p "Port [8000]: " port; port=${port:-8000}
+  while :; do
+    read -r -p "Port [8000]: " port; port=${port:-8000}
+    check_port "$port" && break
+  done
   cat > .env <<ENV
 COMPOSE_PATH_SEPARATOR=:
 COMPOSE_FILE=${compose_file}
