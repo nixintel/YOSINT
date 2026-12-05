@@ -104,11 +104,11 @@ The script asks:
 
 - **CPU or GPU?** Choose CPU unless the machine has an NVIDIA GPU.
 - The admin username, email and password. Leave the password blank to have one generated; it is printed at the end and saved in `.env`.
-- The port (default 8000).
+- The port (default 8000). If something else already uses 8000, pick another such as 8080. The script rejects ports that are already in use and ports that browsers block, such as 6000.
 
 It then builds and starts everything. The first build downloads PyTorch and can take a while. The GPU version of PyTorch is approx 13GB in size so the initial download can take a while.
 
-When it finishes, open <http://localhost:8000> and log in with the admin account using the random password that was saved to your `.env` file. From another machine, use the server's IP address instead of `localhost`.
+When it finishes, open <http://localhost:8000> (or the port you chose, e.g. <http://localhost:8080>) and log in with the admin account using the random password that was saved to your `.env` file. From another machine, use the server's IP address instead of `localhost`.
 
 ## Start, stop and update
 
