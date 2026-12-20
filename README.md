@@ -1,6 +1,6 @@
 # YOSINT
 
-**YOSINT**  is self-hosted web tool for OSINT image and video analysis with YOLO26. It is intended to help analysts with a lot of common image and video processing tasks. For example:
+**YOSINT**  is self-hosted web tool for OSINT image and video analysis. It is designed to work with Ultralytics' [YOLO26](https://docs.ultralytics.com/models/yolo26). I made it with the intention of helping analysts with a lot of common image and video processing tasks. For example:
 
 - Automatically detecting people and objects in video footage and extracting stills for further analysis.
 - Generate an interactive, annotated timeline of video footage
@@ -13,7 +13,7 @@
 - Batch mode for comparing multiple satellite images at once (e.g. to track changes over time)
 - Tasks and artifacts can be tagged and exported. The database is searchable.
 
-By default YOSINT uses YOLO26n as its base model for normal images/video, and the Yolo26n-OBB DOTA model for aerial/satellite photos. You can add your own models to the project by uploading the relevant `.pt` file.
+By default YOSINT uses YOLO26n as its base model for normal images/video, and the Yolo26n-OBB DOTA model for aerial/satellite photos. You can add your own models to the project by uploading the relevant `.pt` file. These nano models are very lightweight and will work with CPUs where GPUs are not available, although larger models combined with more capable GPUs will deliver better results.
 
 Every image and video is different, and there are many thresholds and parameters than can be fine tuned to get the best results for any given footage. This can be done directly via the UI without needing to adjust the underlying Python code.
 
@@ -103,10 +103,10 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1
 The script asks:
 
 - **CPU or GPU?** Choose CPU unless the machine has an NVIDIA GPU.
-- The admin username, email and password. Leave the password blank to have one generated; it is printed at the end and saved in `.env`.
+- The admin username, email and password. Leave the password blank to have one generated. The values you choose are saved in `.env`.
 - The port (default 8000). If something else already uses 8000, pick another such as 8080. The script rejects ports that are already in use and ports that browsers block, such as 6000.
 
-It then builds and starts everything. The first build downloads PyTorch and can take a while. The GPU version of PyTorch is approx 13GB in size so the initial download can take a while.
+It then builds and starts everything. The first build downloads PyTorch and can take a while. The GPU version of PyTorch is approx 13GB in size so the initial download can take some time but fortunately this is a one-time process.
 
 When it finishes, open <http://localhost:8000> (or the port you chose, e.g. <http://localhost:8080>) and log in with the admin account using the random password that was saved to your `.env` file. From another machine, use the server's IP address instead of `localhost`.
 
@@ -122,7 +122,7 @@ To switch between CPU and GPU later, run the setup script again with `--cpu` or 
 
 ## Next Steps
 
-There are some additional features I still want to add to this and some things that need some optimisation, including UI improvements. I'll get around to writing a more detailed blog post on this one day too.
+There are some additional features I still want to add to this and some things that need some optimisation, including UI improvements. I'll get around to writing a more detailed blog post on this one day too. A few things on my to do list include integrating SigLIPv2 for pre-analysis sorting of large image collections and improved notetaking/labelling options.
 
 ## Licence note
 
