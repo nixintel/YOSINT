@@ -16,8 +16,10 @@ class Job(models.Model):
     PANORAMA = "panorama"
     SATELLITE = "satellite"
     EXPORT = "export"
+    FETCH = "fetch"
     TYPES = [(DETECT, "Object detection"), (KEYFRAMES, "Keyframe extraction"), (PANORAMA, "Panorama"),
-             (SATELLITE, "Satellite / large image"), (EXPORT, "Project export")]
+             (SATELLITE, "Satellite / large image"), (EXPORT, "Project export"), (FETCH, "Download from URL")]
+    NOT_ANALYSIS = (EXPORT, FETCH)  # project-level jobs: no detections, not "analysis runs"
 
     QUEUED, RUNNING, CANCELLING = "queued", "running", "cancelling"
     DONE, FAILED, CANCELLED = "done", "failed", "cancelled"

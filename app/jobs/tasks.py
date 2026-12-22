@@ -418,3 +418,45 @@ def run_export(self, job_id: str):
         _finish(job, Job.FAILED, error=f"{exc.__class__.__name__}: {exc}"[:4000], message="Failed")
         return
     _finish(job, Job.DONE, progress=1.0, message="Done", result=result)
+
+
+@shared_task(bind=True, name="jobs.run_fetch", acks_late=True)
+def run_fetch(self, job_id: str):
+    """Download a video from a web page with yt-dlp and add it to the project like an upload."""
+    from assets.services import ingest_path, limits_from_settings
+    from assets.validation import UploadRejected
+    from vision import fetch as vf
+
+    from .models import Job
+
+    job = Job.objects.select_related("project", "created_by").get(pk=job_id)
+    if job.status != Job.QUEUED:
+        return
+    Job.objects.filter(pk=job.pk).update(status=Job.RUNNING, started_at=timezone.now(), message="Starting",
+                                         progress=0.0, device="")
+    progress, cancelled = _hooks(job)
+    limits = limits_from_settings()
+    work = Path(settings.UPLOAD_TMP_DIR) / f"fetch-{job.pk}"
+    shutil.rmtree(work, ignore_errors=True)
+    p = job.params
+    try:
+        got = vf.fetch(p["url"], work, max_bytes=limits.max_bytes, max_seconds=limits.max_video_seconds,
+                       start_s=p.get("start_s"), end_s=p.get("end_s"), progress=progress, cancelled=cancelled)
+        progress(0.95, "Checking the file")
+        asset = ingest_path(job.project, got.path, got.original_name, job.created_by, limits, source=got.source)
+    except vf.Cancelled:
+        _finish(job, Job.CANCELLED, message="Cancelled")
+        return
+    except (vf.FetchError, UploadRejected) as exc:
+        _finish(job, Job.FAILED, error=str(exc)[:4000], message=str(exc)[:255])
+        return
+    except Exception as exc:
+        log.exception("Fetch job %s failed", job_id)
+        _finish(job, Job.FAILED, error=f"{exc.__class__.__name__}: {exc}"[:4000], message="Failed")
+        return
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    _finish(job, Job.DONE, progress=1.0, message="Done",
+            result={"asset_id": str(asset.pk), "name": asset.original_name, "title": got.source.get("title"),
+                    "site": got.source.get("site"), "size_bytes": asset.size_bytes,
+                    "duration_s": asset.duration_s})

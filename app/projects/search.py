@@ -130,7 +130,7 @@ def search(user, s: SearchQuery) -> list[Section]:
     sections.append(sec)
 
     # ---- runs (the user's notes and tags on them; also by file, model and type)
-    runs = Job.objects.filter(project__in=projects)
+    runs = Job.objects.filter(project__in=projects).exclude(type=Job.FETCH)
     type_terms = {label.lower(): key for key, label in Job.TYPES}
     run_q = Q()
     for t in s.terms:

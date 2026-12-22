@@ -68,6 +68,13 @@ def job_detail(request, pk):
         return satellite_detail(request, job)
     if job.type == Job.KEYFRAMES:
         return keyframes_detail(request, job)
+    if job.type == Job.FETCH:
+        from assets.models import MediaAsset
+
+        aid = (job.result or {}).get("asset_id")
+        return render(request, "jobs/detail_fetch.html", {
+            "job": job, "can_edit": job.project.can_edit(request.user),
+            "asset": MediaAsset.objects.filter(pk=aid, project=job.project).first() if aid else None})
     if job.type == Job.EXPORT:
         return render(request, "jobs/detail_export.html", {
             "job": job, "can_edit": job.project.can_edit(request.user),
@@ -176,7 +183,8 @@ def job_delete(request, pk):
         messages.error(request, "The job was still running; it has been cancelled. Delete it once it stops.")
         return redirect("jobs:detail", pk=job.pk)
     job.delete()
-    messages.success(request, "Export deleted." if job.type == Job.EXPORT else "Job deleted.")
+    messages.success(request, {Job.EXPORT: "Export deleted.", Job.FETCH: "Download removed from the list."}
+                     .get(job.type, "Job deleted."))
     return redirect("assets:detail", pk=asset_pk) if asset_pk else redirect("projects:detail", pk=job.project_id)
 
 

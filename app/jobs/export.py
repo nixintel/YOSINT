@@ -124,7 +124,7 @@ def select(job: Job):
     p = job.params
     project = job.project
     assets = project.assets.select_related("uploaded_by").prefetch_related("tags").order_by("uploaded_at")
-    runs = (project.jobs.filter(status=Job.DONE).exclude(type=Job.EXPORT)
+    runs = (project.jobs.filter(status=Job.DONE).exclude(type__in=Job.NOT_ANALYSIS)
             .select_related("asset", "model", "created_by").prefetch_related("tags").order_by("created_at"))
     if p.get("tag"):
         assets = assets.filter(tags__name__iexact=p["tag"]).distinct()
@@ -173,6 +173,7 @@ def build_export(job: Job, progress, cancelled) -> dict:
                 "uploaded_at": _iso(a.uploaded_at), "uploaded_by": a.uploaded_by.username if a.uploaded_by else None,
                 "tags": sorted(t.name for t in a.tags.all()), "notes": a.notes,
                 "gps_exif": (a.metadata.get("exif") or {}).get("gps_decimal"), "georeferenced": bool(a.geo),
+                "source": a.metadata.get("source"),  # downloaded from a link: where, when, by which yt-dlp
             }
             manifest["files"].append(entry)
             file_rows.append(entry)
@@ -180,11 +181,11 @@ def build_export(job: Job, progress, cancelled) -> dict:
         if assets:
             with zf.csv("files/files.csv") as w:
                 w.writerow(["path", "original_name", "kind", "size_bytes", "sha256_at_upload", "sha256_at_export",
-                            "verified", "uploaded_at", "uploaded_by", "tags", "notes"])
+                            "verified", "uploaded_at", "uploaded_by", "tags", "notes", "source_url"])
                 for e in file_rows:
                     w.writerow([e["path"], e["original_name"], e["kind"], e["size_bytes"], e["sha256_at_upload"],
                                 e["sha256_at_export"], e["verified"], e["uploaded_at"], e["uploaded_by"],
-                                "; ".join(e["tags"]), e["notes"]])
+                                "; ".join(e["tags"]), e["notes"], (e["source"] or {}).get("webpage_url", "")])
 
         # ---- runs
         for r in runs:

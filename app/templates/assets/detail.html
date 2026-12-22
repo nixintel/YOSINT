@@ -152,7 +152,19 @@
       <dt>GPS (EXIF)</dt><dd>{{ asset.metadata.exif.gps_decimal.lat }}, {{ asset.metadata.exif.gps_decimal.lon }}</dd>
       {% endif %}
       <dt>SHA-256</dt><dd class="mono">{{ asset.sha256 }}</dd>
+      {% with src=asset.metadata.source %}
+      {% if src %}
+      <dt>Downloaded</dt><dd>{{ asset.uploaded_at }} by {{ asset.uploaded_by.username|default:"?" }}{% if src.yt_dlp %} <span class="muted small">(yt-dlp {{ src.yt_dlp }})</span>{% endif %}</dd>
+      <dt>From</dt><dd><a href="{{ src.webpage_url }}" target="_blank" rel="noopener noreferrer nofollow" class="mono small" style="word-break:break-all">{{ src.webpage_url }}</a>{% if src.site %} <span class="badge">{{ src.site }}</span>{% endif %}</dd>
+      {% if src.title %}<dt>Title</dt><dd>{{ src.title }}</dd>{% endif %}
+      {% if src.uploader %}<dt>Posted by</dt><dd>{% if src.uploader_url %}<a href="{{ src.uploader_url }}" target="_blank" rel="noopener noreferrer nofollow">{{ src.uploader }}</a>{% else %}{{ src.uploader }}{% endif %}{% if src.uploader_id and src.uploader_id != src.uploader %} <span class="muted small">({{ src.uploader_id }})</span>{% endif %}</dd>{% endif %}
+      {% if src.uploaded_at %}<dt>Posted</dt><dd>{{ src.uploaded_at }} <span class="muted small">(as the site reports it)</span></dd>{% endif %}
+      {% if src.section %}<dt>Part</dt><dd>{{ src.section.start_s|floatformat:"-1" }}–{{ src.section.end_s|floatformat:"-1" }} s of {% if src.duration_s %}{{ src.duration_s|floatformat:"-1" }} s{% else %}the video{% endif %}</dd>{% endif %}
+      {% if src.description %}<dt>Description</dt><dd><details><summary class="small">show</summary><p class="small" style="white-space:pre-wrap">{{ src.description }}</p></details></dd>{% endif %}
+      {% else %}
       <dt>Uploaded</dt><dd>{{ asset.uploaded_at }} by {{ asset.uploaded_by.username|default:"?" }}</dd>
+      {% endif %}
+      {% endwith %}
     </dl>
     <details style="margin-top:1rem"><summary>Raw metadata</summary><pre>{{ asset.metadata|pprint }}</pre></details>
   </div>

@@ -39,3 +39,13 @@
     }
   });
 })();
+
+// "Add videos from links": disable the button once sent, so a double click doesn't download twice.
+(function () {
+  document.querySelectorAll("form[data-url-import]").forEach(function (form) {
+    form.addEventListener("submit", function () {
+      var btn = form.querySelector("button[type=submit]");
+      btn.disabled = true; btn.textContent = "Starting…";
+    });
+  });
+})();

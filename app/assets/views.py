@@ -5,6 +5,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import Http404
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from core.files import serve_file
@@ -35,6 +36,26 @@ def upload(request, project_pk):
     if ok:
         messages.success(request, f"Uploaded {ok} file{'s' if ok != 1 else ''}.")
     return redirect("projects:detail", pk=project.pk)
+
+
+@login_required
+@require_POST
+def upload_url(request, project_pk):
+    """Add videos from links: one background download (yt-dlp) per link."""
+    from jobs.services import JobRejected, create_fetch_jobs
+
+    project = get_project(request.user, project_pk, write=True)
+    urls = request.POST.get("urls", "").splitlines()
+    back = redirect(reverse("projects:detail", args=[project.pk]) + "#downloads")
+    try:
+        jobs = create_fetch_jobs(request.user, project, urls, request.POST.get("start"), request.POST.get("end"))
+    except JobRejected as exc:
+        messages.error(request, str(exc))
+        return back
+    n = len(jobs)
+    messages.success(request, f"Downloading {n} video{'s' if n != 1 else ''}. {'They appear' if n != 1 else 'It appears'}"
+                              " with the other files when ready.")
+    return back
 
 
 @login_required

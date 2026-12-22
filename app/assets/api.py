@@ -50,6 +50,32 @@ def upload_asset(request, project_id: UUID, file: File[UploadedFile]):
         raise HttpError(400, str(exc))
 
 
+class FromUrlIn(Schema):
+    urls: list[str]
+    start: str | None = None  # seconds or m:ss: download only part of each video
+    end: str | None = None
+
+
+class FetchJobOut(Schema):
+    id: UUID
+    url: str
+    status: str
+
+
+@router.post("/projects/{project_id}/assets/from-url", response={202: list[FetchJobOut]})
+def add_from_url(request, project_id: UUID, payload: FromUrlIn):
+    """Download videos from links in the background. Poll GET /api/jobs/{id}; when done, result.asset_id is
+    the new file."""
+    from jobs.services import JobRejected, create_fetch_jobs
+
+    project = get_project(request.user, project_id, write=True)
+    try:
+        jobs = create_fetch_jobs(request.user, project, payload.urls, payload.start, payload.end)
+    except JobRejected as exc:
+        raise HttpError(400, str(exc))
+    return 202, [{"id": j.pk, "url": j.params["url"], "status": j.status} for j in jobs]
+
+
 @router.get("/assets/{asset_id}", response=AssetOut)
 def asset_detail(request, asset_id: UUID):
     return get_asset(request.user, asset_id)

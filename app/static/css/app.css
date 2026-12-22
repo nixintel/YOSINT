@@ -232,3 +232,8 @@ input[type=date] { color-scheme: dark; }
 .motion-peak.over { border-left-color: var(--ok); }
 .update-banner { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; border-left: 4px solid var(--warn); background: var(--panel-2); padding: .5rem .75rem; border-radius: 6px; margin-bottom: 1rem; }
 .kv th { text-align: left; font-weight: 600; padding-right: 1rem; white-space: nowrap; vertical-align: top; }
+.url-import { margin-top: .75rem; }
+.url-import > summary { cursor: pointer; font-weight: 600; }
+.url-import form { margin-top: .5rem; }
+.url-import textarea { width: 100%; }
+.url-import table { margin-top: .75rem; }

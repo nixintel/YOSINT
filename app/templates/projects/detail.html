@@ -24,6 +24,35 @@
     </div>
     <p><button class="primary" type="submit">Upload</button></p>
   </form>
+  {% if site.allow_url_import %}
+  <details id="downloads" class="url-import"{% if fetches %} open{% endif %}>
+    <summary>Or add videos from links</summary>
+    <form method="post" action="{% url 'assets:upload-url' project.pk %}" data-url-import>
+      {% csrf_token %}
+      <label for="f-urls">Links, one per line (up to 10)</label>
+      <textarea id="f-urls" name="urls" rows="3" required placeholder="https://x.com/user/status/…&#10;https://www.youtube.com/watch?v=…"></textarea>
+      <p class="hint">X, TikTok, Telegram, Instagram, YouTube, Reddit, a direct .mp4 link and <a href="https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md" target="_blank" rel="noopener noreferrer">the other sites yt-dlp supports</a>. The server downloads them in the background; the same {{ site.max_upload_mb }} MB and {{ site.max_video_seconds }} s limits apply. Private, members-only and age-restricted videos need a login and can't be downloaded here.</p>
+      <div class="fieldset">
+        <div><label for="f-start">From (optional)</label><input id="f-start" name="start" type="text" inputmode="decimal" placeholder="0:00" pattern="[0-9:.]*" style="width:7rem"></div>
+        <div><label for="f-end">To (optional)</label><input id="f-end" name="end" type="text" inputmode="decimal" placeholder="5:00" pattern="[0-9:.]*" style="width:7rem"></div>
+        <p class="hint" style="align-self:end">Only download this part of each video (seconds or m:ss), e.g. for a video longer than the limit.</p>
+      </div>
+      <p><button class="primary" type="submit">Download</button></p>
+    </form>
+    {% if fetches %}
+    <table class="small" {% for f in fetches %}{% if f.is_active %}data-reload-when-done{% endif %}{% endfor %}><tbody>
+    {% for f in fetches %}
+      <tr data-job="{{ f.pk }}" {% if f.is_active %}data-active{% endif %}>
+        <td><a href="{% url 'jobs:detail' f.pk %}" title="{{ f.params.url }}">{{ f.result.title|default:f.params.url|truncatechars:70 }}</a>{% if f.params.start_s is not None or f.params.end_s is not None %} <span class="muted">({{ f.params.start_s|default_if_none:0|floatformat:"-1" }}–{% if f.params.end_s is not None %}{{ f.params.end_s|floatformat:"-1" }}{% else %}end{% endif %} s)</span>{% endif %}</td>
+        <td><span class="badge st-{{ f.status }}" data-job-badge>{{ f.get_status_display }}</span> <span class="small muted" data-job-pct>{% if f.is_active %}{% widthratio f.progress 1 100 %}% · {{ f.message }}{% endif %}</span></td>
+        <td data-job-result>{% if f.status == 'done' %}{% if f.result.asset_id %}<a href="{% url 'assets:detail' f.result.asset_id %}">{{ f.result.name|truncatechars:40 }}</a>{% endif %}{% elif f.status == 'failed' %}<span class="muted">{{ f.message|truncatechars:120 }}</span>{% endif %}</td>
+        <td class="muted">{{ f.created_at|naturaltime }}</td></tr>
+    {% endfor %}</tbody></table>
+    {% endif %}
+  </details>
+  {% elif user.is_staff %}
+  <p class="small muted">Adding videos from links (X, TikTok, YouTube…) is turned off. Turn it on in <a href="{% url 'sitesettings:edit' %}">Global settings</a>.</p>
+  {% endif %}
 </div>
 {% endif %}
 

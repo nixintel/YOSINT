@@ -47,26 +47,47 @@ def ingest_upload(project, uploaded_file, user, limits: Limits | None = None) ->
                 h.update(chunk)
                 out.write(chunk)
         original_name = Path(uploaded_file.name or "upload").name[:255]
-        v = validate_file(tmp_path, original_name, size, limits)
-
-        asset_id = uuid.uuid4()
-        rel = Path("uploads") / str(project.id) / f"{asset_id}.{v.ext}"
-        dest = Path(settings.MEDIA_ROOT) / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        with transaction.atomic():
-            asset = MediaAsset.objects.create(
-                id=asset_id, project=project, file=str(rel), original_name=original_name,
-                kind=v.kind, ext=v.ext, mime=v.mime, size_bytes=size, sha256=h.hexdigest(),
-                width=v.width, height=v.height, duration_s=v.duration_s, fps=v.fps,
-                frame_count=v.frame_count, metadata=v.metadata, uploaded_by=user,
-            )
-            shutil.move(str(tmp_path), dest)
-        if v.ext in ("tif", "tiff"):
-            _make_preview(asset, dest)
-        project.save(update_fields=["updated_at"])
-        return asset
+        return _store(project, tmp_path, original_name, size, h.hexdigest(), user, limits)
     finally:
         tmp_path.unlink(missing_ok=True)
+
+
+def ingest_path(project, path: Path, original_name: str, user, limits: Limits | None = None,
+                source: dict | None = None) -> MediaAsset:
+    """Add a file that is already on disk (a video downloaded from a URL) exactly as if it had been uploaded.
+    The file is moved into place. `source` (where it came from) is kept in the asset's metadata."""
+    limits = limits or limits_from_settings()
+    path = Path(path)
+    h = hashlib.sha256()
+    size = 0
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            size += len(chunk)
+            h.update(chunk)
+    return _store(project, path, Path(original_name or "download").name[:255], size, h.hexdigest(), user, limits,
+                  source=source)
+
+
+def _store(project, tmp_path: Path, original_name: str, size: int, sha256: str, user, limits: Limits,
+           source: dict | None = None) -> MediaAsset:
+    v = validate_file(tmp_path, original_name, size, limits)
+    metadata = {**v.metadata, "source": source} if source else v.metadata
+    asset_id = uuid.uuid4()
+    rel = Path("uploads") / str(project.id) / f"{asset_id}.{v.ext}"
+    dest = Path(settings.MEDIA_ROOT) / rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with transaction.atomic():
+        asset = MediaAsset.objects.create(
+            id=asset_id, project=project, file=str(rel), original_name=original_name,
+            kind=v.kind, ext=v.ext, mime=v.mime, size_bytes=size, sha256=sha256,
+            width=v.width, height=v.height, duration_s=v.duration_s, fps=v.fps,
+            frame_count=v.frame_count, metadata=metadata, uploaded_by=user,
+        )
+        shutil.move(str(tmp_path), dest)
+    if v.ext in ("tif", "tiff"):
+        _make_preview(asset, dest)
+    project.save(update_fields=["updated_at"])
+    return asset
 
 
 def delete_asset(asset: MediaAsset):

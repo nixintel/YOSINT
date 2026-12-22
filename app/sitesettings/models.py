@@ -31,6 +31,12 @@ class SiteSettings(models.Model):
     )
     image_extensions = models.CharField(max_length=200, default=",".join(SUPPORTED_IMAGE_EXTS))
     video_extensions = models.CharField(max_length=200, default=",".join(SUPPORTED_VIDEO_EXTS))
+    allow_url_import = models.BooleanField(
+        "Allow adding videos from links", default=False,
+        help_text="Let project editors add videos from a link (X, TikTok, Telegram, Instagram, YouTube and the other "
+        "sites yt-dlp supports). The server then downloads from the links they enter (public sites only, never "
+        "this server's own network), so only enable this if you trust your users.",
+    )
     allow_cameras = models.BooleanField(
         default=False,
         help_text="Let project editors connect live camera feeds. The server then opens connections to the URLs "

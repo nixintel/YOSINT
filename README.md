@@ -12,6 +12,7 @@
 - Detection of objects on the ground from satellite photos (e.g. planes, ships)
 - Batch mode for comparing multiple satellite images at once (e.g. to track changes over time)
 - Tasks and artifacts can be tagged and exported. The database is searchable.
+- Add videos from links (X, TikTok, Telegram, YouTube and the other sites [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports), with where and when each one was downloaded kept alongside the file.
 - Live cameras: connect IP cameras (RTSP/HTTP), YouTube or Twitch live streams, or USB webcams to a project and get an alert, with a snapshot and a short clip, when a chosen object appears or something moves in an otherwise still scene.
 
 By default YOSINT uses YOLO26n as its base model for normal images/video, and the Yolo26n-OBB DOTA model for aerial/satellite photos. You can add your own models to the project by uploading the relevant `.pt` file. These nano models are very lightweight and will work with CPUs where GPUs are not available, although larger models combined with more capable GPUs will deliver better results.
@@ -120,6 +121,14 @@ git pull && docker compose up -d --build   # update
 ```
 
 To switch between CPU and GPU later, run the setup script again with `--cpu` or `--gpu` (on Windows, `-Device cpu` or `-Device gpu`). Your data and settings are kept.
+
+## Adding videos from links
+
+Next to the upload box, **Or add videos from links** downloads videos from X, TikTok, Telegram, Instagram, YouTube, Reddit, a direct `.mp4` link and the [other sites yt-dlp supports](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md). Paste up to 10 links, one per line. Each one downloads in the background, then goes through the same checks and limits as an upload. To get under the length limit, give a **From** and **To** time to download only part of a long video.
+
+The file's page shows where it came from: the link, the site, who posted it and when, the time it was downloaded and the yt-dlp version used. Project exports include the same details (`manifest.json` and `files/files.csv`).
+
+This is off by default, for the same reason as live cameras: the server downloads from whatever links your users enter. An admin can turn it on in **Global settings** (**Allow adding videos from links**). Links must point at public websites; addresses on the server's own network are refused. Videos that need a login (private, members-only or age-restricted ones, and currently all of Vimeo) can't be downloaded: download them yourself and upload the file.
 
 ## Live cameras
 

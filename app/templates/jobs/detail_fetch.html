@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% load static humanize %}
+{% block title %}Download · {{ job.project.name }}{% endblock %}
+{% block content %}
+<p class="small"><a href="{% url 'projects:detail' job.project_id %}#downloads">← {{ job.project.name }}</a></p>
+<div class="row">
+  <h1>Download from a link</h1>
+  <span class="badge st-{{ job.status }}">{{ job.get_status_display }}</span>
+  <span class="spacer"></span>
+  {% if can_edit and job.is_active %}
+    <form method="post" action="{% url 'jobs:cancel' job.pk %}">{% csrf_token %}<button class="danger">Cancel</button></form>
+  {% endif %}
+  {% if asset %}<a class="btn primary" href="{% url 'assets:detail' asset.pk %}">Open the video and analyse it</a>{% endif %}
+</div>
+
+{% if job.is_active %}
+<div class="panel" id="job-live" data-url="/api/jobs/{{ job.pk }}">
+  <div class="row"><span data-msg>{{ job.message|default:job.get_status_display }}</span><span class="spacer"></span><span data-pct>{% widthratio job.progress 1 100 %}%</span></div>
+  <div class="progress" style="margin-top:.5rem"><div style="width:{% widthratio job.progress 1 100 %}%"></div></div>
+  {% if job.status == 'queued' %}<p class="small muted">Waiting for a free worker. Downloads queue behind analysis runs.</p>{% endif %}
+</div>
+{% elif job.status == 'failed' %}
+<div class="panel"><p class="badge err">Failed</p><p>{{ job.error }}</p>
+  {% if can_edit %}<p class="small muted">To try again, paste the link on the project page again.</p>{% endif %}</div>
+{% elif job.status == 'done' and not asset %}
+<div class="panel muted">The downloaded file has since been deleted from the project.</div>
+{% endif %}
+
+<div class="panel">
+  <dl class="kv">
+    <dt>Link</dt><dd><a href="{{ job.params.url }}" target="_blank" rel="noopener noreferrer nofollow" class="mono small" style="word-break:break-all">{{ job.params.url }}</a></dd>
+    {% if job.params.start_s is not None or job.params.end_s is not None %}
+    <dt>Part</dt><dd>{{ job.params.start_s|default_if_none:0|floatformat:"-1" }}–{% if job.params.end_s is not None %}{{ job.params.end_s|floatformat:"-1" }} s{% else %}end{% endif %}</dd>
+    {% endif %}
+    {% if job.result.title %}<dt>Title</dt><dd>{{ job.result.title }}</dd>{% endif %}
+    {% if asset %}<dt>File</dt><dd><a href="{% url 'assets:detail' asset.pk %}">{{ asset.original_name }}</a> · {{ asset.size_bytes|filesizeformat }}{% if asset.duration_s %} · {{ asset.duration_s|floatformat:1 }} s{% endif %} · {{ asset.width }}×{{ asset.height }}</dd>{% endif %}
+    <dt>Requested by</dt><dd>{{ job.created_by.username|default:"?" }}, {{ job.created_at|date:"Y-m-d H:i" }}</dd>
+    {% if job.duration_s %}<dt>Took</dt><dd>{{ job.duration_s|floatformat:1 }} s</dd>{% endif %}
+  </dl>
+</div>
+{% if can_edit and not job.is_active %}
+<form method="post" action="{% url 'jobs:delete' job.pk %}" onsubmit="return confirm('Remove this download from the list? The downloaded video stays in the project.');">{% csrf_token %}
+  <button class="danger small">Remove from the list</button>
+</form>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/job.js' %}"></script>{% endblock %}

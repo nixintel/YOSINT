@@ -153,3 +153,43 @@ def create_export_job(user, project, params) -> Job:
     from .tasks import run_export
 
     return _enqueue(job, run_export)
+
+
+MAX_FETCH_URLS = 10
+
+
+def create_fetch_jobs(user, project, urls: list[str], start_s=None, end_s=None) -> list[Job]:
+    """Download videos from web pages into the project (one job per link). Off unless the site setting
+    allow_url_import is on. start_s / end_s (seconds or m:ss) download only that part of each video."""
+    from sitesettings.models import SiteSettings
+    from vision.fetch import FetchError, check_media_url, parse_time
+
+    if not project.can_edit(user):
+        raise PermissionDenied("You have read-only access to this project.")
+    if not SiteSettings.load().allow_url_import:
+        raise JobRejected("Adding videos from links is turned off on this server.")
+    try:
+        start, end = parse_time(start_s), parse_time(end_s)
+    except FetchError as exc:
+        raise JobRejected(str(exc))
+    if start is not None and end is not None and end <= start:
+        raise JobRejected("The end time must be after the start time.")
+    seen, clean = set(), []
+    for raw in urls:
+        raw = (raw or "").strip()
+        if not raw or raw in seen:
+            continue
+        seen.add(raw)
+        try:
+            clean.append(check_media_url(raw))
+        except FetchError as exc:
+            raise JobRejected(f"{raw[:80]}: {exc}")
+    if not clean:
+        raise JobRejected("Paste the link of at least one video.")
+    if len(clean) > MAX_FETCH_URLS:
+        raise JobRejected(f"Add up to {MAX_FETCH_URLS} links at once.")
+    from .tasks import run_fetch
+
+    return [_enqueue(Job.objects.create(project=project, type=Job.FETCH, created_by=user, message="Waiting",
+                                        params={"url": u, "start_s": start, "end_s": end}), run_fetch)
+            for u in clean]
