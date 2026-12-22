@@ -11,5 +11,10 @@ pydantic>=2.9,<3
 pgvector>=0.3,<0.5
 rasterio>=1.4,<2
 cryptography>=43
-# YouTube/Twitch live cameras: page URL -> HLS stream. Sites change often; rebuild to pick up a newer yt-dlp.
-yt-dlp>=2025.12
+# YouTube/Twitch live cameras: page URL -> HLS stream. Sites change often: staff can update yt-dlp from Global
+# settings (cameras/ytdlp_update.py), or rebuild. [default] adds yt-dlp-ejs, YouTube's challenge solvers, at the
+# version this yt-dlp expects.
+yt-dlp[default]>=2025.12
+# JavaScript runtime yt-dlp uses to solve YouTube's challenges (official binary, installed to /usr/local/bin/deno;
+# yt-dlp finds it on PATH and runs it with no file or network access). Without it YouTube support is deprecated.
+deno>=2.3
