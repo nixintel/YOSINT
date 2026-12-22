@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% load static humanize %}
+{% block title %}{{ camera.name }}{% endblock %}
+{% block content %}
+<p class="small"><a href="{% url 'projects:detail' project.pk %}#cameras">← {{ project.name }}</a></p>
+<div class="row">
+  <h1>{{ camera.name }}</h1>
+  <span class="badge cam-{{ camera.display_state }}" data-cam-state>{{ camera.display_state_label }}</span>
+  <span class="small muted" data-cam-rates>{% if camera.display_state == 'live' %}{{ camera.fps_in }} fps in · {{ camera.fps_analysed }} analysed/s{% endif %}</span>
+  <span class="spacer"></span>
+  {% if can_edit %}
+    <form class="inline" method="post" action="{% url 'cameras:toggle' camera.pk %}">{% csrf_token %}
+      <input type="hidden" name="enabled" value="{% if camera.enabled %}0{% else %}1{% endif %}">
+      <button class="{% if not camera.enabled %}primary{% endif %}">{% if camera.enabled %}Turn off{% else %}Turn on{% endif %}</button></form>
+    <a class="btn" href="{% url 'cameras:edit' camera.pk %}">Edit</a>
+  {% endif %}
+</div>
+
+{% if camera.enabled and not streams_alive %}
+<div class="cam-error-box small">The streams service isn't running, so nothing is watching this camera. Start it with <span class="mono">docker compose up -d streams</span>{% if user.is_staff %} and check <span class="mono">docker compose logs streams</span>{% endif %}.</div>
+{% endif %}
+{% if not site.allow_cameras %}
+<div class="cam-error-box small">Live cameras are turned off on this server{% if user.is_staff %}: turn them on in <a href="{% url 'sitesettings:edit' %}">Global settings</a>{% endif %}.</div>
+{% endif %}
+<div class="cam-error-box small" data-cam-error {% if not camera.last_error or camera.display_state == 'live' or camera.display_state == 'disabled' %}hidden{% endif %}>{{ camera.last_error }}</div>
+
+<div class="cam-preview" data-cam-live data-enabled="{% if camera.enabled %}1{% else %}0{% endif %}"
+     data-preview-url="{% url 'cameras:preview' camera.pk %}" data-status-url="{% url 'cameras:status' camera.pk %}"
+     data-latest-event="{{ latest_event|default:'' }}">
+  <img data-cam-preview alt="Latest analysed frame" hidden>
+  <div class="placeholder" data-cam-placeholder>{% if camera.enabled %}Waiting for the first frame…{% else %}The camera is off. {% if can_edit %}Turn it on to start watching.{% endif %}{% endif %}</div>
+</div>
+<p class="small muted">The picture is the last frame the model checked, about once a second, with what it found drawn on it.</p>
+{% if camera.is_motion %}<p class="small motion-peak" data-motion-peak data-threshold="{{ camera.motion_area_pct }}" hidden></p>{% endif %}
+
+<div class="panel small">
+  <div class="fieldset">
+    <div><strong>Stream</strong>{% if camera.site_name %} <span class="muted">({{ camera.site_name }} live)</span>{% endif %}<br>{% if camera.site_name %}<a class="mono" href="{{ camera.url }}" target="_blank" rel="noopener noreferrer">{{ camera.url }}</a>{% else %}<span class="mono">{{ camera.url }}</span>{% endif %}
+      {% if camera.username or secret_flags.has_password %}<br><span class="muted">Login: {{ camera.username|default:"(no username)" }}{% if secret_flags.has_password %} + password{% endif %}</span>{% endif %}
+      {% if secret_flags.has_token %}<br><span class="muted">+ secret URL parameters</span>{% endif %}
+      {% if secret_flags.has_headers %}<br><span class="muted">+ extra headers</span>{% endif %}
+      {% if secret_flags.secrets_unreadable %}<br><span class="secret-state bad">The saved login can't be decrypted any more: edit the camera and enter it again.</span>{% endif %}
+    </div>
+    {% if camera.is_motion %}
+    <div><strong>Alerts on</strong><br>movement of ≥ {{ camera.motion_area_pct }} % of the {% if camera.zone %}watch zone{% else %}frame{% endif %}{% if camera.motion_require_object %} that the model sees as {{ camera.class_labels|join:", "|default:"any object" }}{% endif %}
+      <br><span class="muted">moving in {{ camera.min_hits }} of {{ camera.window }} frames · re-arms after {{ camera.motion_still_s }} s still{% if camera.cooldown_s %} · at least {{ camera.cooldown_s }} s apart{% endif %}{% if camera.model and not camera.motion_require_object %} · labelled by the model{% endif %}</span></div>
+    {% else %}
+    <div><strong>Alerts on</strong><br>{{ camera.class_labels|join:", "|default:"any object" }} at ≥ {{ camera.conf|floatformat:2 }} confidence
+      <br><span class="muted">seen in {{ camera.min_hits }} of {{ camera.window }} frames · then quiet for {{ camera.cooldown_s }} s{% if camera.zone %} · inside the watch zone{% endif %}</span></div>
+    {% endif %}
+    <div><strong>Model</strong><br>{% if camera.model %}{{ camera.model.name }}{% elif camera.is_motion %}None (movement only){% else %}(none: edit to choose one){% endif %}
+      <br><span class="muted">{{ camera.sample_fps }} frames/s at {{ camera.imgsz }} px · clips {{ camera.pre_s }} s + {{ camera.post_s }} s</span></div>
+  </div>
+</div>
+
+<div class="row">
+  <h2>Alerts {% if unread %}<span class="badge alert-count">{{ unread }} new</span>{% endif %}</h2>
+  <span class="small" data-cam-new-alert hidden><a href="?">New alert, reload to see it</a></span>
+  <span class="spacer"></span>
+  <div class="tabs" style="margin:0">
+    <a href="?show=all" class="{% if show != 'new' %}active{% endif %}">All</a>
+    <a href="?show=new" class="{% if show == 'new' %}active{% endif %}">New</a>
+  </div>
+  {% if can_edit and unread %}
+  <form class="inline" method="post" action="{% url 'cameras:alerts-ack-all' project.pk %}">{% csrf_token %}
+    <input type="hidden" name="camera" value="{{ camera.pk }}"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <button class="small">Mark all as seen</button></form>
+  {% endif %}
+</div>
+{% if page.object_list %}
+<div class="grid">{% for ev in page %}{% include "cameras/_event_card.html" %}{% endfor %}</div>
+{% include "cameras/_pager.html" %}
+{% else %}
+<div class="panel muted small">No alerts{% if show == 'new' %} waiting to be seen{% else %} yet{% endif %}.</div>
+{% endif %}
+
+{% if can_edit %}
+<h2>Danger zone</h2>
+<div class="panel">
+  <form method="post" action="{% url 'cameras:delete' camera.pk %}" onsubmit="return confirm('Delete this camera and all its alerts, snapshots and clips?');">{% csrf_token %}
+    <button class="danger">Delete camera</button></form>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/camera.js' %}"></script>{% endblock %}

@@ -60,6 +60,27 @@ services:
       db: { condition: service_healthy }
       redis: { condition: service_healthy }
 
+  # Live cameras: one long-running process per enabled camera (see app/cameras/supervisor.py). Same image as
+  # the worker, but not Celery: a camera never "finishes", so it would block the worker's only job slot.
+  streams:
+    # Reuses the image the worker service builds. No build section of its own: two build sections for one
+    # image make Compose run two builds in parallel, downloading torch twice.
+    image: yosint-worker:cpu
+    pull_policy: never
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      YOSINT_DEVICE: ${YOSINT_DEVICE:-auto}
+    command: ["python", "manage.py", "run_streams"]
+    stop_grace_period: 30s
+    shm_size: "1gb"
+    volumes:
+      - data:/data
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      worker: { condition: service_started }
+
 volumes:
   pgdata:
   data:

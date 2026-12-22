@@ -57,6 +57,9 @@ def project_detail(request, pk):
     if tag:
         assets = assets.filter(tags__name__iexact=tag)
     tags = tag_counts(project)
+    from cameras.views import project_cameras
+
+    cameras = list(project_cameras(project))
     return render(
         request,
         "projects/detail.html",
@@ -77,6 +80,8 @@ def project_detail(request, pk):
             "tag": tag,
             "tags": tags,
             "asset_tags": [t for t in tags if t["assets"]],
+            "cameras": cameras,
+            "camera_unread": sum(c.unread for c in cameras),
         },
     )
 

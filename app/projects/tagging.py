@@ -18,6 +18,7 @@ MAX_PER_CALL = 1000  # objects per tagging request
 
 def _kinds():
     from assets.models import MediaAsset
+    from cameras.models import CameraEvent
     from jobs.models import CropGroup, Detection, Job, Keyframe
 
     # kind -> (model, path to the project, id type, has notes)
@@ -27,10 +28,11 @@ def _kinds():
         "keyframe": (Keyframe, "job__project", int, True),
         "group": (CropGroup, "job__project", int, True),
         "detection": (Detection, "job__project", int, False),
+        "event": (CameraEvent, "project", uuid.UUID, True),
     }
 
 
-KINDS = ("asset", "job", "keyframe", "group", "detection")
+KINDS = ("asset", "job", "keyframe", "group", "detection", "event")
 
 
 class TagError(ValueError):
@@ -121,10 +123,10 @@ def tag_counts(project: Project) -> list[dict]:
     qs = project.tags.annotate(
         n_assets=Count("assets", distinct=True), n_jobs=Count("jobs", distinct=True),
         n_keyframes=Count("keyframes", distinct=True), n_groups=Count("crop_groups", distinct=True),
-        n_detections=Count("detections", distinct=True))
+        n_detections=Count("detections", distinct=True), n_events=Count("camera_events", distinct=True))
     return [{"id": t.pk, "name": t.name, "assets": t.n_assets, "jobs": t.n_jobs, "keyframes": t.n_keyframes,
-             "groups": t.n_groups, "detections": t.n_detections,
-             "total": t.n_assets + t.n_jobs + t.n_keyframes + t.n_groups + t.n_detections} for t in qs]
+             "groups": t.n_groups, "detections": t.n_detections, "alerts": t.n_events,
+             "total": t.n_assets + t.n_jobs + t.n_keyframes + t.n_groups + t.n_detections + t.n_events} for t in qs]
 
 
 def rename_tag(project: Project, tag_id: int, new_name: str) -> Tag:

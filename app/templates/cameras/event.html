@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% load static humanize %}
+{% block title %}Alert · {{ camera.name }}{% endblock %}
+{% block content %}
+<p class="small"><a href="{% url 'projects:detail' project.pk %}#cameras">← {{ project.name }}</a> · <a href="{% url 'cameras:detail' camera.pk %}">{{ camera.name }}</a> · <a href="{% url 'cameras:alerts' project.pk %}">All alerts</a></p>
+<div class="row">
+  <h1>{{ event.class_names|join:", " }} <span class="muted small">on {{ camera.name }}</span></h1>
+  {% if event.is_acknowledged %}<span class="badge ok" title="by {{ event.acknowledged_by.username|default:'?' }}, {{ event.acknowledged_at|naturaltime }}">Seen</span>{% else %}<span class="badge alert-count">New</span>{% endif %}
+  <span class="spacer"></span>
+  {% if older %}<a class="btn small" href="{% url 'cameras:event' older.pk %}">← Older</a>{% endif %}
+  {% if newer %}<a class="btn small" href="{% url 'cameras:event' newer.pk %}">Newer →</a>{% endif %}
+</div>
+<p class="muted">{{ event.started_at|date:"l j F Y, H:i:s" }} ({{ event.started_at|naturaltime }}){% if event.max_conf %} · highest confidence {{ event.max_conf|floatformat:2 }}{% endif %}</p>
+
+<div class="media-view">
+  {% if event.clip %}
+    <video src="{% url 'cameras:event-file' event.pk event.clip %}" controls preload="metadata" poster="{% url 'cameras:event-file' event.pk event.annotated %}"></video>
+  {% else %}
+    <img src="{% url 'cameras:event-file' event.pk event.annotated %}" alt="Alert snapshot with boxes">
+  {% endif %}
+  <p class="small">
+    {% if event.clip_status == 'recording' %}<span class="muted">The clip is still being recorded; reload in a few seconds.</span>{% elif event.clip_status == 'failed' %}<span class="muted">No clip: {{ event.clip_error|default:"it could not be written" }}.</span>{% endif %}
+  </p>
+</div>
+<p class="row small">
+  <a class="btn small download" href="{% url 'cameras:event-file' event.pk event.snapshot %}?download=1">⬇ Snapshot</a>
+  <a class="btn small" href="{% url 'cameras:event-file' event.pk event.annotated %}?download=1">⬇ Annotated snapshot</a>
+  {% if event.clip %}<a class="btn small" href="{% url 'cameras:event-file' event.pk event.clip %}?download=1">⬇ Clip (MP4)</a>{% endif %}
+  {% if event.clip %}<a href="{% url 'cameras:event-file' event.pk event.annotated %}" target="_blank" rel="noopener">Open the snapshot</a>{% endif %}
+</p>
+
+<div class="fieldset">
+  <div class="panel">
+    <h2 style="margin-top:0">What was seen</h2>
+    <table class="small"><thead><tr><th>Class</th><th>Confidence</th><th>Track</th><th>Box (px)</th></tr></thead><tbody>
+    {% for d in event.detections %}
+      <tr><td>{{ d.class_name }}</td><td>{{ d.conf|floatformat:2 }}</td><td>{% if d.track_id is not None %}#{{ d.track_id }}{% endif %}</td>
+        <td class="mono">{{ d.bbox|join:", " }}</td></tr>
+    {% endfor %}</tbody></table>
+    <p class="small muted">Frame {{ event.frame_width }} × {{ event.frame_height }} px.</p>
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">Tags and notes</h2>
+    {% include "projects/_tag_datalist.html" %}
+    {% include "projects/_tags.html" with kind="event" obj=event %}
+    {% include "projects/_notes.html" with kind="event" obj=event %}
+  </div>
+</div>
+
+{% if can_edit %}
+<div class="row">
+  <form class="inline" method="post" action="{% url 'cameras:event-ack' event.pk %}">{% csrf_token %}
+    {% if event.is_acknowledged %}<input type="hidden" name="undo" value="1"><button class="small">Mark as new again</button>
+    {% else %}<button class="primary">Mark as seen</button>{% endif %}</form>
+  <span class="spacer"></span>
+  <form class="inline" method="post" action="{% url 'cameras:event-delete' event.pk %}" onsubmit="return confirm('Delete this alert, its snapshots and clip?');">{% csrf_token %}
+    <button class="small danger">Delete alert</button></form>
+</div>
+{% endif %}
+{% endblock %}

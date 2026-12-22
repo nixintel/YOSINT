@@ -1,0 +1,16 @@
+{# One alert as a card. Context: ev, can_edit (or ev.can_edit), show_camera (optional) #}
+{% load humanize %}
+<div class="card{% if not ev.is_acknowledged %} unseen{% endif %}">
+  <a class="card-link" href="{% url 'cameras:event' ev.pk %}">
+    <div class="thumb"><img src="{% url 'cameras:event-file' ev.pk ev.annotated %}" loading="lazy" alt="Alert snapshot"></div>
+    <div class="body">
+      <div class="name"><strong>{{ ev.class_names|join:", " }}</strong> {% if ev.max_conf %}<span class="muted">{{ ev.max_conf|floatformat:2 }}</span>{% endif %}</div>
+      <div class="small muted" title="{{ ev.started_at|date:'Y-m-d H:i:s' }}">{% if show_camera %}{{ ev.camera.name }} · {% endif %}{{ ev.started_at|naturaltime }}
+        {% if ev.clip_status == 'ready' %}· ▶ clip{% elif ev.clip_status == 'recording' %}· recording…{% endif %}</div>
+    </div>
+  </a>
+  {% if not ev.is_acknowledged %}{% if ev.can_edit or ev.can_edit is None and can_edit %}
+  <div class="card-tags"><form method="post" action="{% url 'cameras:event-ack' ev.pk %}" class="inline">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="small">Mark as seen</button></form></div>
+  {% endif %}{% endif %}
+</div>

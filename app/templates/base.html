@@ -16,6 +16,7 @@
     <a href="{% url 'projects:list' %}" class="{% if p|slice:':10' == '/projects/' %}active{% endif %}">Projects</a>
     <a href="{% url 'mlmodels:list' %}" class="{% if p|slice:':8' == '/models/' %}active{% endif %}">Models</a>
     <a href="{% url 'search' %}" class="{% if p == '/search/' %}active{% endif %}">Search</a>
+    <a href="{% url 'cameras:alerts-all' %}" class="nav-alerts {% if p|slice:':15' == '/cameras/alerts' %}active{% endif %}" data-nav-alerts data-api="/api/camera-alerts/unseen" hidden title="Camera alerts nobody has marked as seen">Alerts <span class="badge" data-nav-alerts-count></span></a>
     <a href="{% url 'status' %}" class="{% if p == '/status/' %}active{% endif %}">System status</a>
     {% if user.is_staff %}
       <a href="{% url 'sitesettings:edit' %}" class="{% if p == '/settings/' %}active{% endif %}">Global settings</a>
@@ -40,6 +41,7 @@
 </main>
 <footer>YOSINT v{{ YOSINT_VERSION }} · self-hosted YOLO OSINT toolkit</footer>
 <script src="{% static 'js/tags.js' %}"></script>
+{% if user.is_authenticated %}<script src="{% static 'js/alerts.js' %}"></script>{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

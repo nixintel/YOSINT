@@ -57,11 +57,12 @@ class TagOut(Schema):
     keyframes: int
     groups: int
     detections: int
+    alerts: int = 0
     total: int
 
 
 class TagApplyIn(Schema):
-    kind: Literal["asset", "job", "keyframe", "group", "detection"]
+    kind: Literal["asset", "job", "keyframe", "group", "detection", "event"]
     ids: list[str]
     add: list[str] = []
     remove: list[str] = []
@@ -72,7 +73,7 @@ class TagApplyOut(Schema):
 
 
 class NotesIn(Schema):
-    kind: Literal["asset", "job", "keyframe", "group"]
+    kind: Literal["asset", "job", "keyframe", "group", "event"]
     id: str
     notes: str
 

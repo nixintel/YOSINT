@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Alerts{% if project %} · {{ project.name }}{% endif %}{% endblock %}
+{% block content %}
+{% if project %}<p class="small"><a href="{% url 'projects:detail' project.pk %}#cameras">← {{ project.name }}</a> · <a href="{% url 'cameras:alerts-all' %}">Alerts in every project</a></p>{% endif %}
+<div class="row">
+  <h1>Camera alerts{% if not project %} <span class="muted small">in all your projects</span>{% endif %} {% if unread %}<span class="badge alert-count">{{ unread }} new</span>{% endif %}</h1>
+  <span class="spacer"></span>
+  {% if can_edit and unread %}
+  <form class="inline" method="post" action="{% if project %}{% url 'cameras:alerts-ack-all' project.pk %}{% else %}{% url 'cameras:alerts-ack-all-global' %}{% endif %}">{% csrf_token %}
+    <input type="hidden" name="camera" value="{{ f_camera }}"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <button class="small">Mark {% if f_camera %}this camera's{% else %}all{% endif %} as seen</button></form>
+  {% endif %}
+</div>
+
+<form method="get" class="row small panel">
+  <label>Camera <select name="camera"><option value="">all</option>
+    {% for c in cameras %}<option value="{{ c.pk }}" {% if f_camera == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.name }}{% if not project %} ({{ c.project.name }}){% endif %}</option>{% endfor %}</select></label>
+  <label>Class <select name="class"><option value="">any</option>
+    {% for c in classes %}<option {% if f_class == c %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
+  <label>Show <select name="show"><option value="new" {% if show == 'new' %}selected{% endif %}>new only</option>
+    <option value="all" {% if show != 'new' %}selected{% endif %}>everything</option></select></label>
+  <button type="submit" class="small">Filter</button>
+</form>
+
+{% if page.object_list %}
+<div class="grid">{% for ev in page %}{% include "cameras/_event_card.html" with show_camera=True %}{% endfor %}</div>
+{% include "cameras/_pager.html" %}
+{% else %}
+<div class="panel muted small">No alerts{% if show == 'new' %} waiting to be seen{% endif %}{% if f_camera or f_class %} that match{% endif %}.</div>
+{% endif %}
+{% endblock %}

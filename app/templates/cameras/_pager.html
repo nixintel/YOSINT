@@ -1,0 +1,8 @@
+{# Pager for a Paginator page that keeps the other query parameters. Context: page #}
+{% if page.has_other_pages %}
+<p class="row small" style="margin-top:1rem">
+  {% if page.has_previous %}<a href="?{% for k, v in request.GET.items %}{% if k != 'page' %}{{ k }}={{ v|urlencode }}&amp;{% endif %}{% endfor %}page={{ page.previous_page_number }}">← Newer</a>{% endif %}
+  <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a href="?{% for k, v in request.GET.items %}{% if k != 'page' %}{{ k }}={{ v|urlencode }}&amp;{% endif %}{% endfor %}page={{ page.next_page_number }}">Older →</a>{% endif %}
+</p>
+{% endif %}

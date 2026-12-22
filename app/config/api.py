@@ -3,6 +3,7 @@ from ninja import NinjaAPI
 from ninja.security import django_auth
 
 from assets.api import router as assets_router
+from cameras.api import router as cameras_router
 from core.api import router as core_router
 from jobs.api import router as jobs_router
 from projects.api import router as projects_router
@@ -19,6 +20,7 @@ api.add_router("/projects", projects_router, tags=["projects"])
 api.add_router("/search", search_router, tags=["search"])
 api.add_router("/", assets_router, tags=["assets"])
 api.add_router("/", jobs_router, tags=["jobs"])
+api.add_router("/", cameras_router, tags=["cameras"])
 
 
 @api.exception_handler(PermissionDenied)

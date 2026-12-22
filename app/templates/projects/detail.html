@@ -80,6 +80,35 @@
 <div class="panel muted">No files yet.</div>
 {% endif %}
 
+{# Staff always see this section, so the "turned off" hint below can point them at Global settings. #}
+{% if cameras or site.allow_cameras or user.is_staff %}
+<h2 id="cameras">Live cameras {% if camera_unread %}<a class="badge alert-count" href="{% url 'cameras:alerts' project.pk %}" title="Alerts nobody has marked as seen">{{ camera_unread }} new</a>{% endif %}</h2>
+<div class="panel">
+  {% if cameras %}
+  <table class="small"><thead><tr><th>Camera</th><th>Status</th><th>Alerts on</th><th>New alerts</th>{% if can_edit %}<th></th>{% endif %}</tr></thead><tbody>
+  {% for c in cameras %}
+    <tr><td><a href="{% url 'cameras:detail' c.pk %}">{{ c.name }}</a></td>
+      <td><span class="badge cam-{{ c.display_state }}">{{ c.display_state_label }}</span>{% if c.display_state == 'error' and c.last_error %} <span class="muted" title="{{ c.last_error }}">{{ c.last_error|truncatechars:60 }}</span>{% endif %}</td>
+      <td class="muted">{% if c.is_motion %}movement{% if c.motion_require_object %}: {{ c.class_labels|join:", "|default:"any object" }}{% endif %}{% else %}{{ c.class_labels|join:", "|default:"any object" }}{% endif %}</td>
+      <td>{% if c.unread %}<a href="{% url 'cameras:alerts' project.pk %}?camera={{ c.pk }}">{{ c.unread }}</a>{% else %}<span class="muted">0</span>{% endif %}</td>
+      {% if can_edit %}<td style="text-align:right">
+        <form class="inline" method="post" action="{% url 'cameras:toggle' c.pk %}">{% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}#cameras">
+          <input type="hidden" name="enabled" value="{% if c.enabled %}0{% else %}1{% endif %}">
+          <button class="small">{% if c.enabled %}Turn off{% else %}Turn on{% endif %}</button></form>
+      </td>{% endif %}</tr>
+  {% endfor %}</tbody></table>
+  {% else %}
+  <p class="small muted">Connect an IP camera or another live RTSP/HTTP feed and get an alert, with a snapshot and a short clip, whenever the model sees a class you choose.</p>
+  {% endif %}
+  <div class="row small" style="margin-top:.5rem">
+    {% if can_edit and site.allow_cameras %}<a class="btn small" href="{% url 'cameras:create' project.pk %}">+ Add camera</a>{% endif %}
+    {% if cameras %}<a href="{% url 'cameras:alerts' project.pk %}">All alerts</a>{% endif %}
+    {% if not site.allow_cameras %}<span class="muted">Live cameras are turned off on this server{% if user.is_staff %} (turn them on in <a href="{% url 'sitesettings:edit' %}">Global settings</a>){% endif %}.</span>{% endif %}
+  </div>
+</div>
+{% endif %}
+
 {% if jobs %}
 <h2>Recent analysis runs</h2>
 <div class="panel">
@@ -96,10 +125,10 @@
 <h2 id="tags">Tags</h2>
 <div class="panel">
   {% if tags %}
-  <table class="small"><thead><tr><th>Tag</th><th>Files</th><th>Runs</th><th>Keyframes</th><th>Groups</th><th>Objects</th>{% if can_edit %}<th></th>{% endif %}</tr></thead><tbody>
+  <table class="small"><thead><tr><th>Tag</th><th>Files</th><th>Runs</th><th>Keyframes</th><th>Groups</th><th>Objects</th><th>Alerts</th>{% if can_edit %}<th></th>{% endif %}</tr></thead><tbody>
   {% for t in tags %}
     <tr><td><a class="tag" href="{% url 'search' %}?project={{ project.pk }}&tag={{ t.name|urlencode }}" title="Everything tagged {{ t.name }}">{{ t.name }}</a></td>
-      <td>{{ t.assets|default:"" }}</td><td>{{ t.jobs|default:"" }}</td><td>{{ t.keyframes|default:"" }}</td><td>{{ t.groups|default:"" }}</td><td>{{ t.detections|default:"" }}</td>
+      <td>{{ t.assets|default:"" }}</td><td>{{ t.jobs|default:"" }}</td><td>{{ t.keyframes|default:"" }}</td><td>{{ t.groups|default:"" }}</td><td>{{ t.detections|default:"" }}</td><td>{{ t.alerts|default:"" }}</td>
       {% if can_edit %}<td style="text-align:right">
         <form class="inline row" method="post" action="{% url 'projects:tag-rename' project.pk t.id %}" style="gap:.3rem;justify-content:flex-end">{% csrf_token %}
           <input type="text" name="name" value="{{ t.name }}" maxlength="64" aria-label="New name for {{ t.name }}" style="width:9rem;padding:.2rem .4rem">

@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{% if camera %}Edit {{ camera.name }}{% else %}Add camera{% endif %}{% endblock %}
+{% block content %}
+<p class="small"><a href="{% url 'projects:detail' project.pk %}#cameras">← {{ project.name }}</a>{% if camera %} · <a href="{% url 'cameras:detail' camera.pk %}">{{ camera.name }}</a>{% endif %}</p>
+<h1>{% if camera %}Edit camera{% else %}Add a live camera{% endif %}</h1>
+
+{% if form.non_field_errors %}<ul class="messages">{% for e in form.non_field_errors %}<li class="error">{{ e }}</li>{% endfor %}</ul>{% endif %}
+
+<form method="post" data-analyse data-camera-form data-test-url="{% url 'cameras:test' project.pk %}" autocomplete="off">
+  {% csrf_token %}
+  {% if camera %}<input type="hidden" name="camera_id" value="{{ camera.pk }}">{% endif %}
+
+  <h2>Connection</h2>
+  <div class="panel">
+    <div class="fieldset">
+      <div>
+        <label for="id_name">Name</label>{{ form.name }}
+        {% for e in form.name.errors %}<p class="hint" style="color:var(--err)">{{ e }}</p>{% endfor %}
+        <p class="hint">e.g. "Front gate" or "Harbour cam 2".</p>
+      </div>
+      <div style="grid-column: span 2">
+        <label for="id_url">{{ form.url.label }}</label>{{ form.url }}
+        {% for e in form.url.errors %}<p class="hint" style="color:var(--err)">{{ e }}</p>{% endfor %}
+        <p class="hint">{{ form.url.help_text }} Examples: <span class="mono">rtsp://192.168.1.20:554/stream1</span>, <span class="mono">http://cam.local/video.mjpg</span>, <span class="mono">https://www.youtube.com/@channel/live</span>, <span class="mono">https://www.twitch.tv/name</span>.</p>
+        <p class="hint" data-site-hint {% if not camera or camera.kind != 'site' %}hidden{% endif %}>YouTube and Twitch: only live streams work, not recorded videos. They run 10–30 s behind real time, and when the channel goes offline the camera waits and checks again every minute.</p>
+      </div>
+    </div>
+
+    <div data-login-fields {% if camera and camera.kind == 'site' %}hidden{% endif %}>
+    <h3 class="small">Login <span class="muted">(only if the camera asks for one)</span></h3>
+    <div class="fieldset">
+      <div><label for="id_username">Username</label>{{ form.username }}</div>
+      <div>
+        <label for="id_password">Password</label>{{ form.password }}
+        {% if camera %}{% if secret_flags.secrets_unreadable %}<p class="secret-state bad">The saved login can't be read any more (the server's key changed). Enter it again.</p>
+        {% elif secret_flags.has_password %}<p class="secret-state">•••••• saved. Leave blank to keep it.</p>
+        {% else %}<p class="secret-state missing">No password saved.</p>{% endif %}{% endif %}
+        <p class="hint">Stored encrypted and never shown again. Works with Basic and Digest login.</p>
+      </div>
+    </div>
+    <details {% if form.query_token.errors or form.headers.errors or secret_flags.has_token or secret_flags.has_headers %}open{% endif %}>
+      <summary class="small">Token or header login</summary>
+      <div class="fieldset">
+        <div>
+          <label for="id_query_token">{{ form.query_token.label }}</label>{{ form.query_token }}
+          {% if secret_flags.has_token %}<p class="secret-state">•••••• saved. Leave blank to keep.</p>{% endif %}
+          <p class="hint">{{ form.query_token.help_text }}</p>
+        </div>
+        <div>
+          <label for="id_headers">{{ form.headers.label }}</label>{{ form.headers }}
+          {% for e in form.headers.errors %}<p class="hint" style="color:var(--err)">{{ e }}</p>{% endfor %}
+          {% if secret_flags.has_headers %}<p class="secret-state">Headers saved. Leave blank to keep.</p>{% endif %}
+          <p class="hint">{{ form.headers.help_text }}</p>
+        </div>
+      </div>
+      {% if camera %}<label class="small">{{ form.clear_secrets }} {{ form.clear_secrets.label }}</label>{% endif %}
+    </details>
+    </div>
+
+    <div class="row" style="margin-top:.75rem">
+      <button type="button" data-test-btn>Test connection</button>
+      <span class="small muted" data-test-msg>Grabs one frame now, to check the URL and login. Takes up to 30 s.</span>
+    </div>
+    <div class="test-result" data-test-result></div>
+  </div>
+
+  <h2>What to alert on</h2>
+  <div class="panel">
+    <div class="trigger-choice" data-trigger>
+      {% for radio in form.trigger %}<label class="choice">{{ radio.tag }} {{ radio.choice_label }}</label>{% endfor %}
+      <p class="hint" data-trigger-hint="objects">An alert when the model recognises one of the chosen classes. Each tracked object alerts once.</p>
+      <p class="hint" data-trigger-hint="motion">An alert when something moves in an otherwise still picture, like a keyframe. One alert per burst of movement: the next comes after the scene has been still again. A model is optional: it labels what moved, or can be required to confirm it.</p>
+    </div>
+    <div class="fieldset" data-motion-fields>
+      <div>
+        <label for="id_motion_area_pct">{{ form.motion_area_pct.label }}</label>{{ form.motion_area_pct }}
+        {% for e in form.motion_area_pct.errors %}<p class="hint" style="color:var(--err)">{{ e }}</p>{% endfor %}
+        <p class="hint">Smaller moving areas are ignored. 0.5 % suits a person in a wide view. Distant birds or boats in a 1280×720 view are 0.01–0.05 %: that small, keep water, trees and the sky's video noise out of the watch zone. The camera page shows the largest movement it saw in the last minute, to help pick a value.</p>
+      </div>
+      <div>
+        <label for="id_motion_still_s">{{ form.motion_still_s.label }}</label>{{ form.motion_still_s }}
+        <p class="hint">How long nothing must move before a new movement counts as a new alert.</p>
+      </div>
+      <div>
+        <label for="id_motion_method">{{ form.motion_method.label }}</label>{{ form.motion_method }}
+        <p class="hint">The background model ignores slow changes such as clouds and dusk. Changes over more than half the zone at once (camera cuts, lights switching on) are never counted as movement.</p>
+      </div>
+    </div>
+    <div class="fieldset">
+      <div>
+        <label for="id_model_id">Model</label>{{ form.model_id }}
+        {% for e in form.model_id.errors %}<p class="hint" style="color:var(--err)">{{ e }}</p>{% endfor %}
+        <p class="hint">Upload more on the <a href="{% url 'mlmodels:list' %}">Models</a> page.<span data-motion-only> For movement alerts, only frames that moved are sent to it.</span></p>
+      </div>
+      <div>
+        <label for="f-classes">Alert on these classes <a href="#" data-classes-clear class="small">(clear = any object)</a></label>
+        <select id="f-classes" name="classes" multiple data-classes data-selected="{{ form.classes.value|default_if_none:''|join:',' }}"></select>
+        {% for e in form.classes.errors %}<p class="hint" style="color:var(--err)">{{ e }}</p>{% endfor %}
+        <p class="hint">Ctrl/⌘-click to pick several, e.g. person, car, truck.</p>
+      </div>
+      <div>
+        <label for="id_conf">{{ form.conf.label }}</label>
+        <div class="range-input" data-decimals="2">
+          <input type="range" min="0.05" max="0.95" step="0.01" value="{{ form.conf.value }}" aria-label="Confidence slider">
+          <input id="id_conf" type="number" name="conf" min="0.05" max="0.95" step="0.01" value="{{ form.conf.value }}">
+        </div>
+        <p class="hint">Higher means fewer false alarms but more missed objects. 0.4–0.6 suits most cameras.</p>
+      </div>
+    </div>
+    <p data-motion-only><label class="small">{{ form.motion_require_object }} {{ form.motion_require_object.label }}</label>
+      <span class="hint">Off: any movement alerts, labelled with whatever the model sees. On: movement alone isn't enough, e.g. a person but not swaying trees.</span></p>
+
+    <h3 class="small">Watch zone <span class="muted">(optional)</span></h3>
+    <div class="wz" data-wz data-width="{{ camera.frame_width|default:0 }}" data-height="{{ camera.frame_height|default:0 }}">
+      <div class="wz-stage{% if not camera or not camera.preview_path.is_file %} empty{% endif %}">
+        <img data-wz-img alt="" {% if camera and camera.enabled %}src="{% url 'cameras:preview' camera.pk %}"{% endif %}>
+        <canvas aria-label="Watch zone: drag to draw a box"></canvas>
+      </div>
+      <div class="row wz-controls"><button type="button" class="small" data-wz-reset>Whole frame</button></div>
+      <p class="hint">Use "Test connection" to get a picture, then <strong>drag on it</strong> to draw the area to watch. Only objects whose centre is inside the box raise an alert, and for movement alerts only movement inside it counts.</p>
+    </div>
+    <div class="fieldset zone-inputs">
+      <div><label for="z-l">Left</label><input id="z-l" type="number" name="zone_left" min="0" max="1" step="0.001" value="{{ form.zone_left.value|floatformat:3 }}"></div>
+      <div><label for="z-t">Top</label><input id="z-t" type="number" name="zone_top" min="0" max="1" step="0.001" value="{{ form.zone_top.value|floatformat:3 }}"></div>
+      <div><label for="z-r">Right</label><input id="z-r" type="number" name="zone_right" min="0" max="1" step="0.001" value="{{ form.zone_right.value|floatformat:3 }}"></div>
+      <div><label for="z-b">Bottom</label><input id="z-b" type="number" name="zone_bottom" min="0" max="1" step="0.001" value="{{ form.zone_bottom.value|floatformat:3 }}"></div>
+    </div>
+    {% for e in form.zone_right.errors %}<p class="hint" style="color:var(--err)">{{ e }}</p>{% endfor %}
+    <p class="hint">Fractions of the frame: 0 = left/top edge, 1 = right/bottom edge. <span data-wz-px></span></p>
+  </div>
+
+  <h2>Alert rules</h2>
+  <div class="panel">
+    <div class="fieldset">
+      <div>
+        <label for="id_min_hits">Seen in at least <span class="muted" data-motion-only>(movement)</span></label>
+        <div class="row" style="gap:.4rem">{{ form.min_hits }} <span>of the last</span> {{ form.window }} <span>analysed frames</span></div>
+        {% for e in form.min_hits.errors %}<p class="hint" style="color:var(--err)">{{ e }}</p>{% endfor %}
+        <p class="hint">Ignores one-frame flukes. 3 of 5 at 2 frames/s means it has to be there for about 1.5 s.</p>
+      </div>
+      <div>
+        <label for="id_cooldown_s">{{ form.cooldown_s.label }}</label>{{ form.cooldown_s }}
+        <p class="hint">After an alert, wait this long before the next one. The same tracked object never alerts twice; for movement alerts, the "still for" time above usually matters more.</p>
+      </div>
+      <div>
+        <label for="id_sample_fps">{{ form.sample_fps.label }}</label>{{ form.sample_fps }}
+        <p class="hint">2 is plenty to spot someone walking in, and leaves CPU for other cameras. Raise it for fast-moving things.</p>
+      </div>
+      <div>
+        <label for="id_imgsz">{{ form.imgsz.label }}</label>{{ form.imgsz }}
+        <p class="hint">640 is YOLO's default. Larger finds smaller or more distant objects, but costs about 4× the CPU at 1280.</p>
+      </div>
+      <div>
+        <label>Clip</label>
+        <div class="row" style="gap:.4rem">{{ form.pre_s }} <span>s before and</span> {{ form.post_s }} <span>s after</span></div>
+        <p class="hint">Saved with each alert, with the snapshot. 0 and 0 = snapshots only.</p>
+      </div>
+    </div>
+  </div>
+
+  <p><button class="primary" type="submit">{% if camera %}Save camera{% else %}Add camera{% endif %}</button>
+    {% if not camera %}<span class="small muted">It starts switched off: turn it on from its page.</span>{% endif %}</p>
+</form>
+{{ model_classes|json_script:"model-classes" }}
+{% endblock %}
+{% block scripts %}
+<script src="{% static 'js/range-input.js' %}"></script>
+<script src="{% static 'js/analyse.js' %}"></script>
+<script src="{% static 'js/watchzone.js' %}"></script>
+<script src="{% static 'js/camera.js' %}"></script>
+{% endblock %}

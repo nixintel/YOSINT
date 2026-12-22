@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "assets",
     "mlmodels",
     "jobs",
+    "cameras",
 ]
 
 MIDDLEWARE = [
@@ -139,5 +140,9 @@ LOGGING = {
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "root": {"handlers": ["console"], "level": env("LOG_LEVEL", "INFO")},
 }
+
+# Key for encrypting stored secrets (camera passwords). Falls back to DJANGO_SECRET_KEY; changing either
+# one makes saved camera passwords unreadable.
+YOSINT_FIELD_KEY = env("YOSINT_FIELD_KEY", "")
 
 YOSINT_VERSION = "0.1.0"

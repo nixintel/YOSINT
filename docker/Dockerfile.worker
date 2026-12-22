@@ -11,20 +11,27 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_
     YOSINT_BUILD_DEVICE=${DEVICE} \
     YOSINT_WEIGHTS_DIR=/opt/yosint/weights \
     YOLO_CONFIG_DIR=/tmp/Ultralytics \
-    YOLO_OFFLINE=1
+    YOLO_OFFLINE=1 \
+    PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 PIP_RESUME_RETRIES=20
+# torch + CUDA wheels are ~2 GB from slow mirrors: long timeouts, resume broken downloads (pip >= 25.1), and keep
+# downloads in a BuildKit cache mount (not in the image) so a failed build doesn't download them all again.
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg libgl1 libglib2.0-0 \
  && rm -rf /var/lib/apt/lists/*
 
-RUN if [ "$DEVICE" = "gpu" ]; then \
-      pip install torch torchvision --index-url "$TORCH_CUDA_INDEX"; \
+RUN pip install --no-cache-dir -U "pip>=25.1"
+
+RUN --mount=type=cache,target=/root/.cache/pip \
+    if [ "$DEVICE" = "gpu" ]; then \
+      env -u PIP_NO_CACHE_DIR pip install torch torchvision --index-url "$TORCH_CUDA_INDEX"; \
     elif [ "$DEVICE" = "cpu" ]; then \
-      pip install torch torchvision --index-url "$TORCH_CPU_INDEX"; \
+      env -u PIP_NO_CACHE_DIR pip install torch torchvision --index-url "$TORCH_CPU_INDEX"; \
     else echo "DEVICE must be cpu or gpu" && exit 1; fi
 
 COPY requirements/ /tmp/requirements/
-RUN pip install -r /tmp/requirements/worker.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    env -u PIP_NO_CACHE_DIR pip install -r /tmp/requirements/worker.txt
 
 # Bundle default weights at build time so offline / locked-down VMs work out of the box.
 RUN mkdir -p "$YOSINT_WEIGHTS_DIR" && cd "$YOSINT_WEIGHTS_DIR" \

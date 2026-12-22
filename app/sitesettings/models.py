@@ -31,6 +31,20 @@ class SiteSettings(models.Model):
     )
     image_extensions = models.CharField(max_length=200, default=",".join(SUPPORTED_IMAGE_EXTS))
     video_extensions = models.CharField(max_length=200, default=",".join(SUPPORTED_VIDEO_EXTS))
+    allow_cameras = models.BooleanField(
+        default=False,
+        help_text="Let project editors connect live camera feeds. The server then opens connections to the URLs "
+        "they enter, so only enable this if you trust your users.",
+    )
+    max_cameras = models.PositiveIntegerField(
+        default=2, validators=[MinValueValidator(1), MaxValueValidator(64)],
+        help_text="Cameras that can run at once on this server. Each one runs YOLO continuously: 1-2 for a CPU-only "
+        "VM, more with a GPU.",
+    )
+    camera_retention_days = models.PositiveIntegerField(
+        default=30, validators=[MaxValueValidator(3650)],
+        help_text="Alerts (and their snapshots and clips) older than this are deleted. 0 = keep forever.",
+    )
     job_defaults = models.JSONField(default=dict, blank=True, help_text="Per-workflow parameter defaults.")
     updated_at = models.DateTimeField(auto_now=True)
 

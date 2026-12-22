@@ -1,11 +1,13 @@
-// Watch-zone editor: draw / move / resize a rectangle over a video frame, two-way bound to the
-// zone_left/top/right/bottom inputs (fractions of the frame, 0-1). Markup: see _keyframe_fields.html.
+// Watch-zone editor: draw / move / resize a rectangle over a video frame (or a still image from a live
+// camera), two-way bound to the zone_left/top/right/bottom inputs (fractions of the frame, 0-1).
+// Markup: see _watch_zone.html (video) and cameras/form.html (image, [data-wz-img]).
 (function () {
   document.querySelectorAll("[data-wz]").forEach(init);
 
   function init(box) {
     var form = box.closest("form");
     var video = box.querySelector("video");
+    var img = box.querySelector("img[data-wz-img]");
     var canvas = box.querySelector("canvas");
     var ctx = canvas.getContext("2d");
     var scrub = box.querySelector("[data-wz-scrub]");
@@ -134,25 +136,38 @@
       write();
     });
 
-    // scrubbing
-    function fmt(t) { var m = Math.floor(t / 60), s = (t - m * 60).toFixed(1); return m + ":" + (s < 10 ? "0" : "") + s; }
-    video.addEventListener("loadedmetadata", function () {
-      scrub.max = video.duration;
-      if (!vw) { vw = video.videoWidth; vh = video.videoHeight; }
-      video.currentTime = Math.min(1, video.duration / 2);
-      size();
-      showPx();
-    });
-    video.addEventListener("timeupdate", function () {
-      scrub.value = video.currentTime;
-      timeEl.textContent = fmt(video.currentTime) + " / " + fmt(video.duration || 0);
-    });
-    scrub.addEventListener("input", function () { video.pause(); video.currentTime = parseFloat(scrub.value); });
-    playBtn.addEventListener("click", function (e) {
-      e.preventDefault();
-      if (video.paused) { video.play(); playBtn.textContent = "Pause"; } else { video.pause(); playBtn.textContent = "Play"; }
-    });
-    video.addEventListener("pause", function () { playBtn.textContent = "Play"; });
+    if (!video && img) {  // a still frame: take its size once it has loaded (its src may change later)
+      var onImg = function () {
+        if (!img.naturalWidth) return;
+        vw = img.naturalWidth; vh = img.naturalHeight;
+        box.querySelector(".wz-stage").classList.remove("empty");
+        size();
+        showPx();
+      };
+      img.addEventListener("load", onImg);
+      if (img.complete) onImg();
+    }
+    if (video) {
+      // scrubbing
+      function fmt(t) { var m = Math.floor(t / 60), s = (t - m * 60).toFixed(1); return m + ":" + (s < 10 ? "0" : "") + s; }
+      video.addEventListener("loadedmetadata", function () {
+        scrub.max = video.duration;
+        if (!vw) { vw = video.videoWidth; vh = video.videoHeight; }
+        video.currentTime = Math.min(1, video.duration / 2);
+        size();
+        showPx();
+      });
+      video.addEventListener("timeupdate", function () {
+        scrub.value = video.currentTime;
+        timeEl.textContent = fmt(video.currentTime) + " / " + fmt(video.duration || 0);
+      });
+      scrub.addEventListener("input", function () { video.pause(); video.currentTime = parseFloat(scrub.value); });
+      playBtn.addEventListener("click", function (e) {
+        e.preventDefault();
+        if (video.paused) { video.play(); playBtn.textContent = "Pause"; } else { video.pause(); playBtn.textContent = "Play"; }
+      });
+      video.addEventListener("pause", function () { playBtn.textContent = "Play"; });
+    }
     if (window.ResizeObserver) new ResizeObserver(size).observe(canvas); else window.addEventListener("resize", size);
     size();
     write();

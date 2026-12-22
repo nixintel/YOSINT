@@ -202,3 +202,31 @@ tr.sel td { background: var(--panel-2); }
 input[type=date] { color-scheme: dark; }
 .card-link { display: block; color: inherit; }
 .card-link:hover { text-decoration: none; }
+
+/* live cameras */
+.badge.cam-live { color: var(--ok); border-color: var(--ok); }
+.badge.cam-live::before { content: "● "; }
+.badge.cam-connecting, .badge.cam-waiting { color: var(--warn); border-color: var(--warn); }
+.badge.cam-error { color: var(--err); border-color: var(--err); }
+.badge.cam-offline { color: var(--muted); border-style: dashed; }
+.badge.alert-count, .nav-alerts .badge { color: #fff; background: var(--err); border-color: var(--err); }
+.nav-alerts { position: relative; }
+.nav-alerts[hidden] { display: none; }
+.cam-preview { position: relative; background: #000; border-radius: var(--radius); overflow: hidden; max-width: 960px; aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center; }
+.cam-preview img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.cam-preview .cam-overlay { position: absolute; left: .5rem; top: .5rem; display: flex; gap: .4rem; }
+.cam-preview .placeholder { color: var(--muted); padding: 2rem; text-align: center; }
+.cam-error-box { border-left: 4px solid var(--err); padding: .5rem .75rem; background: var(--panel-2); border-radius: 6px; margin: .5rem 0; }
+.card.unseen { outline: 2px solid var(--err); }
+.card .thumb .clip-badge { position: absolute; }
+.secret-state { font-size: .8rem; color: var(--ok); }
+.secret-state.missing { color: var(--muted); }
+.secret-state.bad { color: var(--err); }
+.test-result img { max-width: 480px; width: 100%; border-radius: 6px; display: block; margin-top: .5rem; }
+.wz-stage img { display: block; width: 100%; height: auto; }
+.wz-stage.empty { aspect-ratio: 16/9; }
+.trigger-choice { margin-bottom: .75rem; }
+.trigger-choice .choice { display: inline-flex; align-items: center; gap: .35rem; margin-right: 1.25rem; font-weight: 600; }
+[data-motion-fields][hidden], [data-motion-only][hidden], [data-trigger-hint][hidden] { display: none !important; }
+.motion-peak { border-left: 4px solid var(--muted); padding: .35rem .6rem; background: var(--panel-2); border-radius: 6px; }
+.motion-peak.over { border-left-color: var(--ok); }

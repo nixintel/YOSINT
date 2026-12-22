@@ -83,6 +83,7 @@ if (Test-Path $envPath) {
         "YOSINT_PORT=$port"
         'YOSINT_DEVICE=auto'
         "DJANGO_SECRET_KEY=$(New-Secret)"
+        "YOSINT_FIELD_KEY=$(New-Secret)"
         'DJANGO_DEBUG=0'
         'DJANGO_ALLOWED_HOSTS=*'
         "DJANGO_CSRF_TRUSTED_ORIGINS=http://localhost:$port,http://127.0.0.1:$port"
