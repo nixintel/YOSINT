@@ -1,6 +1,7 @@
 import base64
 
 from django.contrib import messages
+from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
@@ -284,3 +285,40 @@ def project_cameras(project):
     """Cameras for the project page, each with its count of unseen alerts."""
     return project.cameras.annotate(
         unread=Count("events", filter=Q(events__acknowledged_at__isnull=True))).select_related("model")
+
+
+# --- yt-dlp updates (staff) --------------------------------------------------------------------------------
+
+def _back_to_settings(request):
+    nxt = request.POST.get("next", "")
+    return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else reverse("sitesettings:edit") + "#ytdlp")
+
+
+@staff_member_required
+@require_POST
+def ytdlp_check(request):
+    from .ytdlp_update import check_latest
+
+    info = check_latest(force=True)
+    if info.get("error"):
+        messages.error(request, info["error"])
+    else:
+        messages.success(request, f"The latest yt-dlp on GitHub is {info['version']}.")
+    return _back_to_settings(request)
+
+
+@staff_member_required
+@require_POST
+def ytdlp_update(request):
+    from .ytdlp_update import UpdateError, install
+
+    try:
+        version = install()
+    except UpdateError as exc:
+        messages.error(request, f"yt-dlp wasn't updated: {exc}")
+    except Exception as exc:  # network errors and the like
+        messages.error(request, f"yt-dlp wasn't updated: {exc.__class__.__name__}: {exc}"[:300])
+    else:
+        messages.success(request, f"yt-dlp {version} is installed. YouTube and Twitch cameras switch to it within a "
+                                  "few seconds.")
+    return _back_to_settings(request)

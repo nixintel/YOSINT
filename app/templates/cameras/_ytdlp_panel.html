@@ -1,0 +1,17 @@
+<h2 id="ytdlp">YouTube and Twitch support (yt-dlp)</h2>
+<div class="panel" style="max-width:760px">
+  <p class="small muted">YouTube and Twitch cameras use <a href="https://github.com/yt-dlp/yt-dlp" target="_blank" rel="noopener noreferrer">yt-dlp</a> to find the stream behind a page. Those sites change often, and yt-dlp releases fixes within days: if a YouTube or Twitch camera suddenly can't connect, update it here. Updates come from yt-dlp's GitHub releases, are checked against the release's checksums and test-run before use, and apply to every container without a rebuild.</p>
+  <table class="small kv">
+    <tr><th>In use</th><td>{{ ytdlp.in_use|default:"not installed" }}{% if ytdlp.installed and ytdlp.installed == ytdlp.in_use %} <span class="muted">(installed from GitHub; the image has {{ ytdlp.bundled|default:"none" }})</span>{% elif ytdlp.in_use %} <span class="muted">(bundled in the image)</span>{% endif %}</td></tr>
+    {% if ytdlp.streams and ytdlp.streams != ytdlp.in_use %}<tr><th>Cameras (streams service)</th><td>{{ ytdlp.streams }}</td></tr>{% endif %}
+    <tr><th>Latest on GitHub</th><td>{% if ytdlp.latest %}<a href="{{ ytdlp.latest_url }}" target="_blank" rel="noopener noreferrer">{{ ytdlp.latest }}</a>{% if ytdlp.published %} <span class="muted">released {{ ytdlp.published|slice:":10" }}</span>{% endif %}{% else %}<span class="muted">not checked yet</span>{% endif %}
+      {% if ytdlp.checked_at %}<br><span class="muted">checked {{ ytdlp.checked_at|timesince }} ago · checked automatically every 6 hours while live cameras are allowed</span>{% endif %}</td></tr>
+  </table>
+  {% if ytdlp.error %}<p class="small" style="color:var(--err)">{{ ytdlp.error }}</p>{% endif %}
+  {% if ytdlp.installing %}<p class="small">An update is running…</p>{% elif ytdlp.update_available %}<p class="small secret-state">A newer version is available.</p>{% elif ytdlp.latest %}<p class="small secret-state">Up to date.</p>{% endif %}
+  <div class="row">
+    <form class="inline" method="post" action="{% url 'cameras:ytdlp-check' %}">{% csrf_token %}<button class="small">Check now</button></form>
+    <form class="inline" method="post" action="{% url 'cameras:ytdlp-update' %}">{% csrf_token %}
+      <button class="small {% if ytdlp.update_available %}primary{% endif %}" {% if not ytdlp.update_available %}title="Reinstalls the latest release"{% endif %}>{% if ytdlp.update_available %}Update to {{ ytdlp.latest }}{% else %}Reinstall latest{% endif %}</button></form>
+  </div>
+</div>

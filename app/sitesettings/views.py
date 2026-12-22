@@ -76,4 +76,6 @@ def edit(request):
             form.save()
             messages.success(request, "Settings saved.")
             return redirect("sitesettings:edit")
-    return render(request, "sitesettings/form.html", {"form": form, **_context()})
+    from cameras.ytdlp_update import status as ytdlp_status
+
+    return render(request, "sitesettings/form.html", {"form": form, "ytdlp": ytdlp_status(), **_context()})

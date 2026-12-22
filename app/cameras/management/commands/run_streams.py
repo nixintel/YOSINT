@@ -21,6 +21,7 @@ class Command(BaseCommand):
         from cameras.models import Camera
         from cameras.services import beat, purge_old_events
         from cameras.supervisor import Supervisor
+        from cameras.ytdlp_update import periodic_check, publish_streams_version
 
         stop = threading.Event()
         signal.signal(signal.SIGTERM, lambda *_: stop.set())
@@ -39,6 +40,11 @@ class Command(BaseCommand):
                     beat()
                 except Exception:  # e.g. the database restarting: log, keep going, try again next round
                     log.exception("Reconcile failed")
+                try:  # which yt-dlp the cameras use, and (every 6 h) whether GitHub has a newer one
+                    publish_streams_version()
+                    periodic_check()
+                except Exception:
+                    log.exception("yt-dlp version check failed")
                 if time.monotonic() - last_purge > 3600:
                     last_purge = time.monotonic()
                     try:

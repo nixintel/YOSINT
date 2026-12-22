@@ -230,3 +230,5 @@ input[type=date] { color-scheme: dark; }
 [data-motion-fields][hidden], [data-motion-only][hidden], [data-trigger-hint][hidden] { display: none !important; }
 .motion-peak { border-left: 4px solid var(--muted); padding: .35rem .6rem; background: var(--panel-2); border-radius: 6px; }
 .motion-peak.over { border-left-color: var(--ok); }
+.update-banner { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; border-left: 4px solid var(--warn); background: var(--panel-2); padding: .5rem .75rem; border-radius: 6px; margin-bottom: 1rem; }
+.kv th { text-align: left; font-weight: 600; padding-right: 1rem; white-space: nowrap; vertical-align: top; }

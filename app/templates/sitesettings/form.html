@@ -59,6 +59,8 @@
   </form>
 </div>
 
+{% include "cameras/_ytdlp_panel.html" %}
+
 <div class="panel" style="max-width:760px">
   <form method="post" onsubmit="return confirm('Reset ALL global settings and defaults to factory values?');">{% csrf_token %}
     <button class="danger small" name="reset" value="1">Reset everything to factory defaults</button>

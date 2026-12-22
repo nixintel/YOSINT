@@ -126,6 +126,10 @@ class Camera(models.Model):
                                                  "pre_s", "post_s", "trigger", "motion_method", "motion_area_pct",
                                                  "motion_still_s", "motion_require_object")}
         fields["model_sha"] = self.model.sha256 if self.model_id and self.model else ""
+        if self.kind == self.SITE:  # an updated yt-dlp restarts YouTube/Twitch cameras onto it
+            from vision.ytdlp import desired_version
+
+            fields["ytdlp"] = desired_version()
         return hashlib.sha256(json.dumps(fields, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
     @property

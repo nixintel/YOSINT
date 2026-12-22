@@ -99,9 +99,9 @@ class FrameReader(threading.Thread):
             try:
                 self.source.refresh()
                 cap = self.source.open()
-            except SourceOffline as exc:  # e.g. a Twitch channel that isn't live: not an error, just wait
-                self.state, self.error = OFFLINE, str(exc)
-                self._halt.wait(OFFLINE_RETRY_S)
+            except SourceOffline as exc:  # a channel that isn't live, or a site rate-limiting us: just wait
+                self.state, self.error = getattr(exc, "state", OFFLINE), str(exc)
+                self._halt.wait(getattr(exc, "retry_s", OFFLINE_RETRY_S))
                 backoff = 1.0
                 continue
             except Exception as exc:  # a Source that can't even build a capture (bad config, resolver error)

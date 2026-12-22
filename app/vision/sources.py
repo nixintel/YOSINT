@@ -25,7 +25,14 @@ OFFLINE_RETRY_S = 60.0
 
 class SourceOffline(Exception):
     """Raised by refresh(): nothing to connect to right now (a channel that isn't live). Not an error: the reader
-    shows the camera as offline and checks again every OFFLINE_RETRY_S."""
+    shows the camera as `state` and checks again after `retry_s`."""
+
+    def __init__(self, message: str, state: str = "offline", retry_s: float = OFFLINE_RETRY_S):
+        super().__init__(message)
+        self.state, self.retry_s = state, retry_s
+
+
+BLOCKED_RETRY_S = 600.0  # a site rate-limiting us: asking again every minute only extends the block
 
 
 class Source:
@@ -99,7 +106,7 @@ class StreamSiteSource(UrlSource):
         self._resolve = resolver
 
     def refresh(self) -> None:
-        from .sites import NOT_LIVE, OFFLINE, SiteError, resolve
+        from .sites import BLOCKED, NOT_LIVE, OFFLINE, SiteError, resolve
 
         try:
             r = (self._resolve or resolve)(self.page_url)
@@ -107,6 +114,8 @@ class StreamSiteSource(UrlSource):
             self.url = ""
             if exc.kind == OFFLINE:
                 raise SourceOffline(str(exc)) from None
+            if exc.kind == BLOCKED:
+                raise SourceOffline(str(exc), state="error", retry_s=BLOCKED_RETRY_S) from None
             if exc.kind == NOT_LIVE:  # a watch?v= page whose broadcast ended: it may never come back, keep checking
                 raise SourceOffline("The live stream has ended.") from None
             raise RuntimeError(str(exc)) from None

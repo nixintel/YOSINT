@@ -21,7 +21,7 @@ from mlmodels.models import MLModel
 from projects.models import Project
 from sitesettings.models import SiteSettings
 from vision.probe import ProbeResult, UrlError
-from vision.sites import (ALLOWED_EXTRACTORS, FAILED, NOT_LIVE, OFFLINE, UNSUPPORTED, Resolved, SiteError,
+from vision.sites import (ALLOWED_EXTRACTORS, BLOCKED, FAILED, NOT_LIVE, OFFLINE, UNSUPPORTED, Resolved, SiteError,
                           check_page_url, resolve, site_of)
 from vision.sources import SourceOffline, StreamSiteSource
 
@@ -36,8 +36,9 @@ class DownloadError(Exception):
     pass
 
 
-def fake_ytdlp(info=None, error=None, calls=None):
-    """A stand-in yt_dlp module: extract_info returns `info` or raises DownloadError(error)."""
+def fake_ytdlp(info=None, error=None, calls=None, log=()):
+    """A stand-in yt_dlp module: extract_info returns `info` or raises DownloadError(error), after sending the
+    `log` messages to the logger (as yt-dlp reports a bot check when formats are optional)."""
 
     class YoutubeDL:
         def __init__(self, opts):
@@ -47,11 +48,13 @@ def fake_ytdlp(info=None, error=None, calls=None):
 
         def extract_info(self, url, download=False):
             assert download is False
+            for m in log:
+                self.opts["logger"].error(m)
             if error:
                 raise DownloadError(error)
             return info
 
-    return mock.patch.dict(sys.modules, {"yt_dlp": SimpleNamespace(YoutubeDL=YoutubeDL)})
+    return mock.patch("vision.sites.load_ytdlp", return_value=SimpleNamespace(YoutubeDL=YoutubeDL))
 
 
 class SiteUrlTests(SimpleTestCase):
@@ -110,6 +113,14 @@ class ResolveTests(SimpleTestCase):
         with fake_ytdlp({**LIVE_INFO, "url": long_url}):
             self.assertEqual(resolve("https://www.youtube.com/@harbour/live").url, long_url)
 
+    def test_rate_limited_is_not_called_a_recording(self):
+        bot = "ERROR: [youtube] abc: Sign in to confirm you\u2019re not a bot. Use --cookies-from-browser"
+        empty = {"extractor_key": "Youtube", "title": "Harbour", "formats": []}  # what a bot check returns
+        msg = self.assertKind(BLOCKED, info=empty, log=["WARNING: Unable to download webpage: HTTP Error 429", bot])
+        self.assertIn("refusing requests", msg)
+        self.assertKind(BLOCKED, error=bot)
+        self.assertKind(FAILED, info=empty)  # no information and no bot check: don't guess "not live"
+
     def test_site_message_without_ytdlp_noise(self):
         msg = self.assertKind(FAILED, error="ERROR: [youtube] abc123: Sign in to confirm your age")
         self.assertEqual(msg, "The site said: Sign in to confirm your age")
@@ -156,6 +167,9 @@ class StreamSiteSourceTests(SimpleTestCase):
         for kind in (OFFLINE, NOT_LIVE):
             with self.assertRaises(SourceOffline):
                 StreamSiteSource("https://www.twitch.tv/x", resolver=raising(kind)).refresh()
+        with self.assertRaises(SourceOffline) as cm:  # rate-limited: wait 10 minutes, shown as an error
+            StreamSiteSource("https://www.youtube.com/x", resolver=raising(BLOCKED)).refresh()
+        self.assertEqual((cm.exception.state, cm.exception.retry_s), ("error", 600.0))
         src = StreamSiteSource("https://www.twitch.tv/x", resolver=raising(FAILED))
         with self.assertRaisesRegex(RuntimeError, "boom"):
             src.refresh()

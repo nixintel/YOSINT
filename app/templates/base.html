@@ -34,6 +34,15 @@
 </header>
 {% endif %}
 <main>
+  {% if ytdlp_notice and request.path != "/settings/" %}
+  <div class="update-banner small">
+    <span><strong>yt-dlp {{ ytdlp_notice.latest }}</strong> is out{% if ytdlp_notice.in_use %} (this server uses {{ ytdlp_notice.in_use }}{% if ytdlp_notice.streams and ytdlp_notice.streams != ytdlp_notice.in_use %}, cameras {{ ytdlp_notice.streams }}{% endif %}){% endif %}. YouTube and Twitch cameras can stop working until it's updated.</span>
+    <form class="inline" method="post" action="{% url 'cameras:ytdlp-update' %}">{% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <button class="small primary">Update now</button></form>
+    <a href="{% url 'sitesettings:edit' %}#ytdlp">Details</a>
+  </div>
+  {% endif %}
   {% if messages %}
   <ul class="messages">{% for m in messages %}<li class="{{ m.tags }}">{{ m }}</li>{% endfor %}</ul>
   {% endif %}

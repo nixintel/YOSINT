@@ -4,7 +4,7 @@ A page like youtube.com/@channel/live or twitch.tv/name is a web page, not a vid
 the stream behind it and returns an HLS (.m3u8) URL. That URL is signed and expires (YouTube: ~6 h), so it is
 resolved again before every connect and never stored.
 
-No Django imports. yt-dlp is imported lazily so the module loads without it.
+No Django imports. yt-dlp is imported lazily, through vision/ytdlp.py, which picks the newest installed copy.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit, urlunsplit
 
 from .probe import UrlError, check_url
+from .ytdlp import load as load_ytdlp
 
 SITE_HOSTS = {
     "youtube.com": "YouTube", "www.youtube.com": "YouTube", "m.youtube.com": "YouTube", "youtu.be": "YouTube",
@@ -26,7 +27,11 @@ LIVE_EXTRACTORS = {"Youtube", "TwitchStream"}
 # 720p is plenty: YOLO looks at 640 px anyway, and decoding 1080p60 costs CPU for nothing.
 FORMAT = "best[height<=720][protocol^=m3u8]/best[height<=720]/best"
 
-OFFLINE, NOT_LIVE, UNSUPPORTED, FAILED = "offline", "not_live", "unsupported", "failed"
+OFFLINE, NOT_LIVE, UNSUPPORTED, FAILED, BLOCKED = "offline", "not_live", "unsupported", "failed", "blocked"
+BLOCKED_MESSAGE = ("YouTube is refusing requests from this server for now (too many requests: it asked to confirm "
+                   "it isn't a bot). This usually clears by itself within an hour or so; the camera waits 10 minutes "
+                   "between tries so it doesn't make it worse.")
+_BLOCK_HINTS = ("not a bot", "http error 429", "too many requests")
 
 _OFFLINE_HINTS = ("not currently live", "is offline", "will begin", "premieres in", "scheduled", "upcoming")
 _ERROR_PREFIX = re.compile(r"^(?:ERROR:\s*)?(?:\[[^\]]+\]\s*)?(?:[\w@./-]+:\s+)?")
@@ -71,12 +76,24 @@ def check_page_url(url: str) -> str:
 
 
 class _Quiet:
-    """yt-dlp prints errors to stderr even with quiet=True; a logger keeps them in the exception only."""
+    """yt-dlp prints errors to stderr even with quiet=True. This logger keeps them off stderr but remembers
+    warnings and errors: with ignore_no_formats_error some failures (a bot check) only show up here."""
+
+    def __init__(self):
+        self.messages: list[str] = []
 
     def debug(self, msg):
         pass
 
-    info = warning = error = debug
+    info = debug
+
+    def warning(self, msg):
+        self.messages.append(str(msg))
+
+    error = warning
+
+    def blocked(self) -> bool:
+        return any(h in m.lower() for m in self.messages for h in _BLOCK_HINTS)
 
 
 def _clean_message(text: str) -> str:
@@ -89,12 +106,13 @@ def resolve(page_url: str, timeout_s: float = 20.0) -> Resolved:
     FAILED) with a message a user can act on."""
     url = check_page_url(page_url)
     try:
-        import yt_dlp
+        yt_dlp = load_ytdlp()
     except ImportError as exc:
         raise SiteError(FAILED, "yt-dlp is not installed on this server.") from exc
 
+    quiet = _Quiet()
     opts = {
-        "logger": _Quiet(), "quiet": True, "no_warnings": True, "skip_download": True, "noplaylist": True,
+        "logger": quiet, "quiet": True, "no_warnings": True, "skip_download": True, "noplaylist": True,
         "allowed_extractors": ALLOWED_EXTRACTORS, "format": FORMAT, "socket_timeout": timeout_s,
         # a recorded video has no live formats: report it as "not live" instead of "format not available"
         "ignore_no_formats_error": True,
@@ -104,6 +122,8 @@ def resolve(page_url: str, timeout_s: float = 20.0) -> Resolved:
     except Exception as exc:  # yt_dlp.utils.DownloadError and friends
         msg = _clean_message(exc)
         low = msg.lower()
+        if quiet.blocked() or any(h in low for h in _BLOCK_HINTS):
+            raise SiteError(BLOCKED, BLOCKED_MESSAGE) from None
         if any(h in low for h in _OFFLINE_HINTS):
             raise SiteError(OFFLINE, "The channel isn't live right now.") from None
         if "no suitable extractor" in low or "unsupported url" in low:
@@ -118,6 +138,11 @@ def resolve(page_url: str, timeout_s: float = 20.0) -> Resolved:
         raise SiteError(UNSUPPORTED, "That page isn't a single live stream. Use the page of the live stream or the "
                                      "channel, e.g. youtube.com/@name/live or twitch.tv/name.")
     status = info.get("live_status") or ("is_live" if info.get("is_live") else "")
+    if not status and not info.get("formats") and not info.get("url"):
+        # the site answered but said nothing about the video: a bot check or an outage, not "not live"
+        if quiet.blocked():
+            raise SiteError(BLOCKED, BLOCKED_MESSAGE)
+        raise SiteError(FAILED, "The site didn't return any information about that stream. Try again later.")
     if status in ("is_upcoming",):
         raise SiteError(OFFLINE, "The live stream hasn't started yet.")
     if status != "is_live":
