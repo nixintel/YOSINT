@@ -17,19 +17,23 @@ from projects.access import get_project, projects_for
 from sitesettings.models import SiteSettings
 from vision.probe import UrlError, check_url, split_credentials
 from vision.sites import check_page_url, site_of
+from vision.usb import is_device_path
 
 from .access import cameras_for, events_for, get_camera, get_event
 from .forms import CameraForm
 from .models import Camera, CameraEvent
 from .services import (CameraRejected, check_allowed, motion_peak, set_enabled, streams_service_alive,
-                       test_connection)
+                       test_connection, usb_devices)
 
 EVENTS_PER_PAGE = 24
 
 
 def _form_context(form, project, camera=None):
-    return {"form": form, "project": project, "camera": camera, "model_classes": form.model_classes,
-            "secret_flags": camera.secret_flags() if camera else {}}
+    ctx = {"form": form, "project": project, "camera": camera, "model_classes": form.model_classes,
+           "secret_flags": camera.secret_flags() if camera else {}}
+    if form.user.is_staff and SiteSettings.load().allow_usb_cameras:  # offer the webcams the server can see
+        ctx["usb_allowed"], ctx["usb_devices"] = True, usb_devices()
+    return ctx
 
 
 @login_required
@@ -126,6 +130,24 @@ def camera_preview(request, pk):
     return resp
 
 
+def _usb_test(path: str) -> dict:
+    """Only the streams container can see webcams, so report what it sees instead of grabbing a frame."""
+    devices = usb_devices()
+    if devices is None:
+        return {"ok": False, "error": "The streams service isn't running, so YOSINT can't see any webcams yet."}
+    dev = next((d for d in devices if d["path"] == path), None)
+    if dev is None:
+        seen = ", ".join(d["path"] for d in devices) or "none"
+        return {"ok": False, "error": f"The streams service can't see {path} (webcams it can see: {seen}). On "
+                                      "Linux, run ./setup.sh --usb and restart."}
+    if not dev["readable"]:
+        return {"ok": False, "error": f"{path} is there but can't be opened (permission denied). Run "
+                                      "./setup.sh --usb again and restart."}
+    return {"ok": True, "title": dev["name"],
+            "message": f"Found \u201c{dev['name']}\u201d on the server. Save and turn the camera on to see its "
+                       "picture: only the streams service can open the webcam."}
+
+
 @login_required
 @require_POST
 def connection_test(request, project_pk):
@@ -135,6 +157,8 @@ def connection_test(request, project_pk):
     try:
         check_allowed()
         raw = request.POST.get("url", "")
+        if is_device_path(raw.strip()):
+            return JsonResponse(_usb_test(raw.strip()))
         if site_of(raw):  # YouTube/Twitch: public, so no login to merge in below
             url, url_user, url_pw = check_page_url(raw), "", ""
         else:

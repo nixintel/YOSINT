@@ -18,8 +18,9 @@ class Camera(models.Model):
     """A live feed watched by the streams service. Credentials live in `username` + the encrypted `secrets`,
     never in `url`."""
 
-    URL, SITE = "url", "site"
-    KINDS = [(URL, "Stream URL (RTSP / HTTP)"), (SITE, "YouTube / Twitch live stream")]
+    URL, SITE, USB = "url", "site", "usb"
+    KINDS = [(URL, "Stream URL (RTSP / HTTP)"), (SITE, "YouTube / Twitch live stream"),
+             (USB, "USB webcam on this server")]
 
     OBJECTS, MOTION = "objects", "motion"
     TRIGGERS = [(OBJECTS, "Objects the model recognises"), (MOTION, "Movement in a still scene")]
@@ -34,7 +35,8 @@ class Camera(models.Model):
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="cameras")
     name = models.CharField(max_length=200)
     kind = models.CharField(max_length=20, choices=KINDS, default=URL)
-    url = models.CharField(max_length=1000, help_text="Stream URL without credentials, or the YouTube/Twitch page.")
+    url = models.CharField(max_length=1000, help_text="Stream URL without credentials, the YouTube/Twitch page, or "
+                                                      "a webcam device (/dev/videoN).")
     username = models.CharField(max_length=200, blank=True)
     secrets = models.TextField(blank=True, help_text="Encrypted JSON: password, query token, headers.")
 

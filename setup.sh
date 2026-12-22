@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # YOSINT one-time setup: choose CPU or GPU, generate .env, build and start.
 # Usage: ./setup.sh            (interactive)
-#        ./setup.sh --cpu|--gpu [--no-start]
+#        ./setup.sh --cpu|--gpu [--usb] [--no-start]
+#   --usb  pass this machine's USB webcams (/dev/video*) into the streams service (Linux only)
 set -euo pipefail
 cd "$(dirname "$0")"
 
-choice=""; start=1
+choice=""; start=1; usb=0
 for a in "$@"; do
   case "$a" in
     --cpu) choice=cpu ;;
     --gpu) choice=gpu ;;
     --no-start) start=0 ;;
+    --usb) usb=1 ;;
     *) echo "Unknown option: $a"; exit 1 ;;
   esac
 done
@@ -64,6 +66,30 @@ if [ "$choice" = gpu ]; then
 else
   compose_file="docker-compose.yml"
 fi
+
+# USB webcams: Docker only shows a container the devices it is given, with the host's group IDs. Write an
+# override listing them; it stays in COMPOSE_FILE on later runs while the file exists.
+if [ "$usb" = 1 ]; then
+  devs=$(ls /dev/video* 2>/dev/null || true)
+  if [ -z "$devs" ]; then
+    echo "No /dev/video* devices found: plug the webcam in and run ./setup.sh --usb again."
+    echo "(Windows/macOS: Docker Desktop can't pass webcams in. Use tools/webcam-relay instead.)"
+    exit 1
+  fi
+  {
+    echo "# Written by ./setup.sh --usb: this host's webcams for the streams service. Re-run it after adding"
+    echo "# a webcam; delete this file and re-run ./setup.sh to stop passing them in."
+    echo "services:"
+    echo "  streams:"
+    echo "    devices:"
+    for d in $devs; do echo "      - ${d}:${d}"; done
+    echo "    group_add:"
+    for g in $(stat -c %g $devs | sort -u); do echo "      - \"${g}\""; done
+  } > docker-compose.usb.yml
+  echo "USB webcams passed to the streams service:"; for d in $devs; do echo "  $d"; done
+  echo "Turn on 'Allow USB cameras' in Global settings, then add a camera with the URL /dev/videoN."
+fi
+[ -f docker-compose.usb.yml ] && compose_file="${compose_file}:docker-compose.usb.yml"
 
 if [ -f .env ]; then
   echo "Existing .env found: keeping secrets, switching build to ${choice}."

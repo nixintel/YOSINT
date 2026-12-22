@@ -16,11 +16,19 @@
     var login = form.querySelector("[data-login-fields]");
     var siteHint = form.querySelector("[data-site-hint]");
     var SITE = /^(https?:\/\/)?((www|m)\.)?(youtube\.com|youtu\.be|twitch\.tv)([\/?#]|$)/i;
+    var USB = /^\/dev\/video\d{1,3}$/;
     function toggleSite() {
-      var site = !!(urlEl && SITE.test(urlEl.value.trim()));
-      if (login) login.hidden = site;
+      var v = urlEl ? urlEl.value.trim() : "";
+      var site = SITE.test(v), usb = USB.test(v);
+      if (login) login.hidden = site || usb;  // neither ever uses a login
       if (siteHint) siteHint.hidden = !site;
     }
+    form.querySelectorAll("[data-usb-pick]").forEach(function (b) {  // "use this webcam" buttons
+      b.addEventListener("click", function (e) {
+        e.preventDefault();
+        if (urlEl) { urlEl.value = b.dataset.usbPick; toggleSite(); }
+      });
+    });
     if (urlEl) { urlEl.addEventListener("input", toggleSite); toggleSite(); }
     // "Alert when": show the movement settings only for movement alerts
     function toggleTrigger() {
@@ -51,7 +59,10 @@
                                     headers: { "X-CSRFToken": csrf, "X-Requested-With": "fetch" } })
         .then(function (r) { return r.json(); })
         .then(function (j) {
-          if (j.ok) {
+          if (j.ok && !j.image) {  // e.g. a USB webcam: only the streams service can open it
+            msg.textContent = j.message || "Found.";
+            msg.className = "small secret-state";
+          } else if (j.ok) {
             msg.textContent = j.title ? "Connected to \u201c" + j.title + "\u201d. This is the stream now."
                                       : "Connected. This is what the camera sees now.";
             msg.className = "small secret-state";

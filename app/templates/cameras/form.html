@@ -23,6 +23,10 @@
         <label for="id_url">{{ form.url.label }}</label>{{ form.url }}
         {% for e in form.url.errors %}<p class="hint" style="color:var(--err)">{{ e }}</p>{% endfor %}
         <p class="hint">{{ form.url.help_text }} Examples: <span class="mono">rtsp://192.168.1.20:554/stream1</span>, <span class="mono">http://cam.local/video.mjpg</span>, <span class="mono">https://www.youtube.com/@channel/live</span>, <span class="mono">https://www.twitch.tv/name</span>.</p>
+        {% if usb_allowed %}<div class="hint usb-devices">USB webcams on this server:
+          {% if usb_devices is None %}<span class="muted">unknown (the streams service isn't running).</span>
+          {% else %}{% for d in usb_devices %}<button type="button" class="small" data-usb-pick="{{ d.path }}" {% if not d.readable %}disabled title="Can't be opened: permission denied"{% endif %}>{{ d.path }}{% if d.name %} · {{ d.name }}{% endif %}</button> {% empty %}<span class="muted">none found. On Linux run <span class="mono">./setup.sh --usb</span>; on Windows/macOS use <span class="mono">tools/webcam-relay</span> and the URL <span class="mono">rtsp://mediamtx:8554/webcam</span>.</span>{% endfor %}{% endif %}
+        </div>{% endif %}
         <p class="hint" data-site-hint {% if not camera or camera.kind != 'site' %}hidden{% endif %}>YouTube and Twitch: only live streams work, not recorded videos. They run 10–30 s behind real time, and when the channel goes offline the camera waits and checks again every minute.</p>
       </div>
     </div>

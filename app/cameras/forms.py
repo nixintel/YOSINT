@@ -9,6 +9,7 @@ from jobs.services import detect_models_for
 from mlmodels.models import MLModel
 from vision.probe import UrlError, check_url, parse_headers, split_credentials
 from vision.sites import check_page_url, site_of
+from vision.usb import is_device_path
 
 from .models import Camera
 
@@ -94,6 +95,18 @@ class CameraForm(forms.Form):
     def clean_url(self):
         raw = self.cleaned_data["url"]
         self._url_user = self._url_password = ""
+        if is_device_path(raw.strip()):  # a webcam on this server
+            self.kind = Camera.USB
+            raw = raw.strip()
+            unchanged = self.camera is not None and self.camera.kind == Camera.USB and self.camera.url == raw
+            if not unchanged:  # project editors may still tune an existing USB camera's alerts
+                from sitesettings.models import SiteSettings
+
+                if not (self.user.is_staff and SiteSettings.load().allow_usb_cameras):
+                    raise forms.ValidationError(
+                        "Only staff can connect a webcam on the server, and only when USB cameras are turned on "
+                        "in Global settings.")
+            return raw
         if site_of(raw):  # a YouTube/Twitch page: resolved to its stream each time the camera connects
             self.kind = Camera.SITE
             try:
@@ -124,7 +137,7 @@ class CameraForm(forms.Form):
     def clean(self):
         data = super().clean()
         data["kind"] = getattr(self, "kind", Camera.URL)
-        if data["kind"] == Camera.SITE:  # public streams: a login, token or headers would never be sent
+        if data["kind"] in (Camera.SITE, Camera.USB):  # a login, token or headers would never be sent
             for k in ("username", "password", "query_token", "headers"):
                 data[k] = ""
         # credentials pasted into the URL fill the login fields (the fields win if both are given)
@@ -172,7 +185,7 @@ class CameraForm(forms.Form):
         """The secrets to save: what's stored, updated by any field that was filled in."""
         data = self.cleaned_data
         current = {}
-        if data.get("kind") == Camera.SITE:
+        if data.get("kind") in (Camera.SITE, Camera.USB):
             return current
         if self.camera is not None and not data.get("clear_secrets"):
             try:

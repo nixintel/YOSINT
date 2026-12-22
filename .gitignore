@@ -12,3 +12,6 @@ TODO.md
 
 notes.md
 maintain-notes-md.md
+
+# written by ./setup.sh --usb for this host's webcams
+docker-compose.usb.yml

@@ -12,6 +12,7 @@
 - Detection of objects on the ground from satellite photos (e.g. planes, ships)
 - Batch mode for comparing multiple satellite images at once (e.g. to track changes over time)
 - Tasks and artifacts can be tagged and exported. The database is searchable.
+- Live cameras: connect IP cameras (RTSP/HTTP), YouTube or Twitch live streams, or USB webcams to a project and get an alert, with a snapshot and a short clip, when a chosen object appears or something moves in an otherwise still scene.
 
 By default YOSINT uses YOLO26n as its base model for normal images/video, and the Yolo26n-OBB DOTA model for aerial/satellite photos. You can add your own models to the project by uploading the relevant `.pt` file. These nano models are very lightweight and will work with CPUs where GPUs are not available, although larger models combined with more capable GPUs will deliver better results.
 
@@ -119,6 +120,26 @@ git pull && docker compose up -d --build   # update
 ```
 
 To switch between CPU and GPU later, run the setup script again with `--cpu` or `--gpu` (on Windows, `-Device cpu` or `-Device gpu`). Your data and settings are kept.
+
+## Live cameras
+
+Live cameras are off by default, because the server opens connections to whatever URLs your users enter. An admin can turn them on in **Global settings**, which also sets how many cameras can run at once. Each camera runs YOLO continuously, so a CPU-only machine will manage one or two.
+
+Then add a camera from a project's page. It can alert on:
+
+- **Objects**: the model sees one of the classes you choose (e.g. person, car). Each tracked object alerts once.
+- **Movement**: something moves in an otherwise still picture. The model is optional here: it can label what moved, or be required to confirm it. Draw a watch zone to leave out trees, water and anything else that moves on its own.
+
+Alerts appear in the **Alerts** page with a snapshot and a clip, and as a badge, sound and desktop notification in the browser (desktop notifications need `localhost` or HTTPS).
+
+### Camera sources
+
+| Source | Camera URL | Notes |
+| --- | --- | --- |
+| IP camera / NVR | `rtsp://192.168.1.20:554/stream1`, `http://cam.local/video.mjpg` | If the camera needs a login, enter it in the form. It is stored encrypted and never shown again. |
+| YouTube / Twitch live stream | `https://www.youtube.com/@channel/live`, `https://www.twitch.tv/name` | Live streams only, 10–30 s behind real time. Uses [yt-dlp](https://github.com/yt-dlp/yt-dlp); admins can update it from Global settings when the sites change. |
+| USB webcam, Linux | `/dev/video0` | Run `./setup.sh --usb` to pass the webcams into YOSINT, then turn on **Allow USB cameras** in Global settings. Only admins can add these. |
+| USB webcam, Windows / macOS | `rtsp://mediamtx:8554/webcam` | Docker Desktop can't pass webcams into containers, so run `tools\webcam-relay.ps1` (Windows) or `tools/webcam-relay.sh` (macOS) while you need it. Both need ffmpeg on your computer (`winget install Gyan.FFmpeg` or `brew install ffmpeg`). |
 
 ## Next Steps
 

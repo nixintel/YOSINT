@@ -36,6 +36,11 @@ class SiteSettings(models.Model):
         help_text="Let project editors connect live camera feeds. The server then opens connections to the URLs "
         "they enter, so only enable this if you trust your users.",
     )
+    allow_usb_cameras = models.BooleanField(
+        default=False,
+        help_text="Let staff connect webcams plugged into this server (Linux: run ./setup.sh --usb first). On "
+        "Windows/macOS, use tools/webcam-relay instead: that webcam is an ordinary RTSP camera.",
+    )
     max_cameras = models.PositiveIntegerField(
         default=2, validators=[MinValueValidator(1), MaxValueValidator(64)],
         help_text="Cameras that can run at once on this server. Each one runs YOLO continuously: 1-2 for a CPU-only "

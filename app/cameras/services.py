@@ -15,6 +15,7 @@ from sitesettings.models import SiteSettings
 from .models import Camera
 
 HEARTBEAT_KEY = "yosint:streams:heartbeat"
+USB_DEVICES_KEY = "yosint:streams:usb_devices"
 HEARTBEAT_TTL = 60
 
 
@@ -46,6 +47,23 @@ def motion_peak(camera_id) -> float | None:
     return cache.get(_peak_key(camera_id))
 
 
+def publish_usb_devices(devices: list[dict]) -> None:
+    """From the streams service, which is the only container that can see webcams."""
+    cache.set(USB_DEVICES_KEY, devices, 120)
+
+
+def usb_devices() -> list[dict] | None:
+    """Webcams the streams service can see, or None if it hasn't reported (not running)."""
+    return cache.get(USB_DEVICES_KEY)
+
+
+def usb_conflict(camera: Camera) -> Camera | None:
+    """Another enabled camera on the same webcam: a device can only be opened by one at a time."""
+    if camera.kind != Camera.USB:
+        return None
+    return Camera.objects.filter(kind=Camera.USB, url=camera.url, enabled=True).exclude(pk=camera.pk).first()
+
+
 def check_allowed() -> SiteSettings:
     site = SiteSettings.load()
     if not site.allow_cameras:
@@ -61,6 +79,14 @@ def set_enabled(camera: Camera, enabled: bool) -> Camera:
         if running >= site.max_cameras:
             raise CameraRejected(f"This server runs at most {site.max_cameras} camera(s) at once and that many are "
                                  "already on. Turn one off first, or ask an admin to raise the limit.")
+        if camera.kind == Camera.USB:
+            if not site.allow_usb_cameras:
+                raise CameraRejected("USB cameras are turned off on this server. An admin can turn them on in "
+                                     "Global settings.")
+            other = usb_conflict(camera)
+            if other is not None:
+                raise CameraRejected(f"'{other.name}' is already using {camera.url}. A webcam can only feed one "
+                                     "camera at a time: turn that one off first.")
         if camera.needs_model and (not camera.model or camera.model.status != MLModel.READY):
             raise CameraRejected("The camera's model isn't ready. Edit the camera and choose another model.")
         try:

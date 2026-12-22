@@ -1,7 +1,7 @@
 """Where live frames come from. Each source opens a cv2.VideoCapture; refresh() runs before every (re)connect.
 
 UrlSource: stream URLs (RTSP/HTTP). StreamSiteSource: YouTube/Twitch pages, resolved to an expiring HLS URL before
-each connect. USB webcams slot in as a further Source class without touching the reader.
+each connect. UsbSource: a webcam on a Linux host (/dev/videoN).
 """
 
 from __future__ import annotations
@@ -123,6 +123,40 @@ class StreamSiteSource(UrlSource):
 
     def diagnose(self) -> str:
         return super().diagnose() if self.url else ""
+
+
+class UsbSource(Source):
+    """A webcam plugged into a Linux host and passed into the streams container (./setup.sh --usb). Asks for
+    MJPEG at the given size: raw (YUYV) 720p over USB 2 often manages only a few frames a second."""
+
+    def __init__(self, path: str, size: tuple[int, int] = (1280, 720), fps: int = 30):
+        from .usb import is_device_path
+
+        if not is_device_path(path):
+            raise ValueError("Not a webcam device path.")
+        self.path, self.size, self.fps = path, size, fps
+
+    def open(self):
+        import cv2
+
+        cap = cv2.VideoCapture(self.path, cv2.CAP_V4L2)
+        if cap.isOpened():  # the driver picks the nearest mode it supports
+            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.size[0])
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.size[1])
+            cap.set(cv2.CAP_PROP_FPS, self.fps)
+        return cap
+
+    def diagnose(self) -> str:
+        if not os.path.exists(self.path):
+            return (f"{self.path} isn't visible inside the streams container. On Linux, run ./setup.sh --usb so "
+                    "Docker passes the webcam in, then restart. Docker Desktop (Windows/macOS) can't pass webcams "
+                    "in: use tools/webcam-relay instead.")
+        if not os.access(self.path, os.R_OK | os.W_OK):
+            return (f"Permission denied on {self.path}: the container isn't in the device's group. Run "
+                    "./setup.sh --usb again, then docker compose up -d.")
+        return (f"{self.path} is there but sent no picture. Is another program, or another camera in YOSINT, "
+                "using it? Unplugging it can also renumber devices: check the device list on the camera form.")
 
 
 class FileSource(Source):

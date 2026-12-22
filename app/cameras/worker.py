@@ -48,7 +48,7 @@ def run(camera_id: str, should_stop, source=None, model=None, device=None) -> No
     from core.crypto import SecretError
     from mlmodels.models import MLModel
     from vision.probe import headers_blob, redact
-    from vision.sources import StreamSiteSource, UrlSource
+    from vision.sources import StreamSiteSource, UrlSource, UsbSource
     from vision.stream import LIVE, CameraConfig, run_camera, write_jpeg
 
     from .models import Camera, CameraEvent
@@ -77,6 +77,8 @@ def run(camera_id: str, should_stop, source=None, model=None, device=None) -> No
 
     if source is None and cam.kind == Camera.SITE:
         source = StreamSiteSource(cam.url)
+    elif source is None and cam.kind == Camera.USB:
+        source = UsbSource(cam.url)
     elif source is None:
         source = UrlSource(cam.connect_url(secrets), headers_blob(secrets.get("headers", "")), secrets=hidden)
     cfg = CameraConfig(

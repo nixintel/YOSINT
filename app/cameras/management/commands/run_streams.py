@@ -19,9 +19,10 @@ class Command(BaseCommand):
 
     def handle(self, *args, **opts):
         from cameras.models import Camera
-        from cameras.services import beat, purge_old_events
+        from cameras.services import beat, publish_usb_devices, purge_old_events
         from cameras.supervisor import Supervisor
         from cameras.ytdlp_update import periodic_check, publish_streams_version
+        from vision.usb import list_devices
 
         stop = threading.Event()
         signal.signal(signal.SIGTERM, lambda *_: stop.set())
@@ -30,7 +31,7 @@ class Command(BaseCommand):
         # anything still marked live is left over from before a restart
         Camera.objects.exclude(state=Camera.STOPPED).update(state=Camera.STOPPED, fps_in=0, fps_analysed=0)
         sup = Supervisor()
-        last_purge = 0.0
+        last_purge = last_usb_scan = 0.0
         self.stdout.write("Streams supervisor running.")
         try:
             while not stop.is_set():
@@ -40,6 +41,12 @@ class Command(BaseCommand):
                     beat()
                 except Exception:  # e.g. the database restarting: log, keep going, try again next round
                     log.exception("Reconcile failed")
+                if time.monotonic() - last_usb_scan > 15:  # webcams this container can see, for the camera form
+                    last_usb_scan = time.monotonic()
+                    try:
+                        publish_usb_devices(list_devices())
+                    except Exception:
+                        log.exception("Listing USB webcams failed")
                 try:  # which yt-dlp the cameras use, and (every 6 h) whether GitHub has a newer one
                     publish_streams_version()
                     periodic_check()

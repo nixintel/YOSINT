@@ -81,6 +81,22 @@ services:
       redis: { condition: service_healthy }
       worker: { condition: service_started }
 
+  # Optional: relays a webcam on a Windows/macOS PC into YOSINT, which Docker Desktop can't pass in directly.
+  # Started by tools/webcam-relay.ps1 / .sh; the webcam is then the camera URL rtsp://mediamtx:8554/webcam.
+  mediamtx:
+    image: bluenviron/mediamtx:1
+    profiles: ["relay"]
+    restart: unless-stopped
+    environment:
+      MTX_RTSPTRANSPORTS: tcp
+      MTX_RTMP: "no"
+      MTX_HLS: "no"
+      MTX_WEBRTC: "no"
+      MTX_SRT: "no"
+      MTX_MOQ: "no"
+    ports:
+      - "127.0.0.1:8554:8554"  # this computer only: the relay script publishes here, nobody else can
+
 volumes:
   pgdata:
   data:

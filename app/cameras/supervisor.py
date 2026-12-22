@@ -56,12 +56,33 @@ class Supervisor:
         if not site.allow_cameras:
             return {}
         cams = list(Camera.objects.filter(enabled=True).select_related("model").order_by("created_at"))
+        cams = self._usb_rules(cams, site)
         over = cams[site.max_cameras:]
         if over:
             Camera.objects.filter(pk__in=[c.pk for c in over]).update(
                 state=Camera.ERROR, last_seen=timezone.now(), fps_in=0, fps_analysed=0,
                 last_error=f"Not started: this server runs at most {site.max_cameras} camera(s) at once.")
         return {str(c.pk): c.config_hash() for c in cams[:site.max_cameras]}
+
+    @staticmethod
+    def _usb_rules(cams: list, site) -> list:
+        """Drop USB cameras that may not run: turned off server-wide, or a second camera on the same device
+        (the oldest keeps it). The others are marked with the reason."""
+        keep, taken, blocked = [], {}, {}
+        for c in cams:
+            if c.kind == Camera.USB:
+                if not site.allow_usb_cameras:
+                    blocked[c.pk] = "Not started: USB cameras are turned off in Global settings."
+                    continue
+                if c.url in taken:
+                    blocked[c.pk] = f"Not started: '{taken[c.url]}' is already using {c.url}."
+                    continue
+                taken[c.url] = c.name
+            keep.append(c)
+        for pk, why in blocked.items():
+            Camera.objects.filter(pk=pk).update(state=Camera.ERROR, last_seen=timezone.now(), fps_in=0,
+                                                fps_analysed=0, last_error=why)
+        return keep
 
     def reconcile(self) -> None:
         want = self.desired()

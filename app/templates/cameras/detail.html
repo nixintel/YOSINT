@@ -35,7 +35,7 @@
 
 <div class="panel small">
   <div class="fieldset">
-    <div><strong>Stream</strong>{% if camera.site_name %} <span class="muted">({{ camera.site_name }} live)</span>{% endif %}<br>{% if camera.site_name %}<a class="mono" href="{{ camera.url }}" target="_blank" rel="noopener noreferrer">{{ camera.url }}</a>{% else %}<span class="mono">{{ camera.url }}</span>{% endif %}
+    <div><strong>Stream</strong>{% if camera.kind == 'usb' %} <span class="muted">(USB webcam on the server)</span>{% endif %}{% if camera.site_name %} <span class="muted">({{ camera.site_name }} live)</span>{% endif %}<br>{% if camera.site_name %}<a class="mono" href="{{ camera.url }}" target="_blank" rel="noopener noreferrer">{{ camera.url }}</a>{% else %}<span class="mono">{{ camera.url }}</span>{% endif %}
       {% if camera.username or secret_flags.has_password %}<br><span class="muted">Login: {{ camera.username|default:"(no username)" }}{% if secret_flags.has_password %} + password{% endif %}</span>{% endif %}
       {% if secret_flags.has_token %}<br><span class="muted">+ secret URL parameters</span>{% endif %}
       {% if secret_flags.has_headers %}<br><span class="muted">+ extra headers</span>{% endif %}
